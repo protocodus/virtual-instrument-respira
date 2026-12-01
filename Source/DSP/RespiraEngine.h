@@ -48,6 +48,7 @@
 #include "Room.h"
 #include "ReedBank.h"
 #include "RespiraControls.h"
+#include "ProtocodusDSP/Math/Random.h"
 
 #include <array>
 #include <cstdint>
@@ -274,7 +275,9 @@ private:
     int msb = 0, lsb = 0;
     bool fineWheel = false;
     std::uint64_t order = 0;
-    std::uint32_t noise = 1u;
+    // The turbulence and valve draws, one per internal step per sounding
+    // reed: a SplitMix64 stream, which never repeats in a session.
+    protocodus::dsp::math::Random noise { 1 };
     int sounding = 0;
     std::array<Cell, kMaxCells> cells {};
     // Each treble rank comes down to the host rate by itself, since each

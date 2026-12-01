@@ -23,6 +23,7 @@
 // measurement of a particular instrument.
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Math/Simd.h"
 
 #include <cmath>
 
@@ -437,35 +438,27 @@ inline double StepCell(const ReedSpec& push, const ReedSpec& pull, const Chamber
     const double g = dt / chamber.sectionInertance, k = dt * chamber.sectionStiffness;
     const double q = k * (intoChamber - outOfChamber), gd = g * chamber.wallLoss * invDt;
     int i = 1;
-#if defined(__clang__) || defined(__GNUC__)
-    // Adjacent duct sections use the same old pressures. For the wall loss
-    // below, carry the preceding pressure increment into the first lane.
-    // All state arrays have ordinary double alignment, including in the Rack.
-    typedef double Pair __attribute__((vector_size(16), aligned(8)));
-    const auto load = [](const double* p) {
-        Pair v;
-        __builtin_memcpy(&v, p, sizeof(v));
-        return v;
-    };
-    const auto store = [](double* p, Pair v) { __builtin_memcpy(p, &v, sizeof(v)); };
+    // Adjacent duct sections use the same old pressures, two to a vector. For
+    // the wall loss below, carry the preceding pressure increment into the
+    // first lane. Each multiply-add is MulAdd with the scalar line's operands,
+    // so a compiler that fuses (arm64) fuses both forms alike.
+    using protocodus::dsp::math::Double2;
+    using protocodus::dsp::math::MulAdd;
+    const Double2 g2 = Double2::Splat(g), q2 = Double2::Splat(q), k2 = Double2::Splat(k), gd2 = Double2::Splat(gd);
     for (; i + 1 < n; i += 2)
-        store(s.u + i, load(s.u + i) + g * (load(s.p + i - 1) - load(s.p + i)));
-#endif
+        MulAdd(Double2::Load(s.u + i), g2, Double2::Load(s.p + i - 1) - Double2::Load(s.p + i)).Store(s.u + i);
     for (; i < n; ++i) s.u[i] += g * (s.p[i - 1] - s.p[i]);
     s.u[n] = vent;
     double prevDp = q * chamber.weight[0] + k * (s.u[0] - s.u[1]);
     s.p[0] += prevDp;
     i = 1;
-#if defined(__clang__) || defined(__GNUC__)
     for (; i + 1 < n; i += 2) {
-        const Pair flow = load(s.u + i);
-        const Pair dp = q * load(chamber.weight + i) + k * (flow - load(s.u + i + 1));
-        store(s.p + i, load(s.p + i) + dp);
-        const Pair previous = { prevDp, dp[0] };
-        store(s.u + i, flow + gd * (previous - dp));
+        const Double2 flow = Double2::Load(s.u + i);
+        const Double2 dp = MulAdd(k2 * (flow - Double2::Load(s.u + i + 1)), q2, Double2::Load(chamber.weight + i));
+        (Double2::Load(s.p + i) + dp).Store(s.p + i);
+        MulAdd(flow, gd2, Double2::Of(prevDp, dp[0]) - dp).Store(s.u + i);
         prevDp = dp[1];
     }
-#endif
     for (; i < n; ++i) {
         const double dp = q * chamber.weight[i] + k * (s.u[i] - s.u[i + 1]);
         s.p[i] += dp;

@@ -2283,12 +2283,11 @@ void CascadeVarianceScales() {
     // root of CascadeVariance, so it has to match the cascade on the engine's
     // own draw, from long eddies to short.
     for (const double c : { 0.02, 0.2, 0.7 }) {
-        std::uint32_t noise = 1u;
+        protocodus::dsp::math::Random noise(1);
         double a = 0.0, b = 0.0, sum = 0.0, squares = 0.0;
         const int warm = 10000, count = 4000000;
         for (int i = 0; i < warm + count; ++i) {
-            noise = noise * 1664525u + 1013904223u;
-            a += c * (1.7320508075688772 * Unit(noise) - a);
+            a += c * (1.7320508075688772 * noise.Bipolar() - a);
             b += c * (a - b);
             if (i < warm) continue;
             sum += b;

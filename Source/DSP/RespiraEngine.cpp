@@ -513,7 +513,7 @@ void Engine::Reset() {
     msb = lsb = 0;
     fineWheel = false;
     order = 0;
-    noise = 1u;
+    noise = protocodus::dsp::math::Random(1);
     sounding = 0;
     for (auto& side : rankSide) side.Reset();
     bassSide.Reset();
@@ -1325,8 +1325,7 @@ void Engine::Render(float* left, float* right, int frames) {
             // Two one-pole stages at the eddies' rate shape white noise, scaled
             // back to unit variance.
             const double w = q / (kCd * area) / kValveEddy * dt, c = w / (1.0 + w);
-            noise = noise * 1664525u + 1013904223u;
-            valveNoiseA += c * (1.7320508075688772 * Unit(noise) - valveNoiseA);
+            valveNoiseA += c * (1.7320508075688772 * noise.Bipolar() - valveNoiseA);
             valveNoiseB += c * (valveNoiseA - valveNoiseB);
             const double fluctuation = kValveBreath * q * valveNoiseB / Sqrt(Max(CascadeVariance(c), 1.0e-30));
             hiss = (fluctuation - valveSound) * rate;
@@ -1388,8 +1387,7 @@ void Engine::Render(float* left, float* right, int frames) {
             // Turbulence in the gap: a small random force that also seeds the
             // reeds, and the fluctuation of the jet's flow.
             for (int k = 0; k < oversample; ++k) {
-                noise = noise * 1664525u + 1013904223u;
-                draws[j * oversample + k] = Unit(noise);
+                draws[j * oversample + k] = noise.Bipolar();
             }
         }
         // With no reed sounding the internal steps have nothing to do.

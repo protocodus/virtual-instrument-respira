@@ -19,6 +19,10 @@ Protocodus portfolio standard kept in the project, not in this repository.
   `CMakeLists.txt`. Any DSP or behaviour change bumps it, and versions only go
   up; the Rack device's `version_number` takes the same `X.Y.Z` plus its own
   stage suffix.
+- `External/ProtocodusDSP` is the shared Protocodus DSP library, a pinned
+  submodule (the standard's P5): the turbulence's `Math/Random.h` and the
+  ducts' `Math/Simd.h`. Change the library in its own repository, then
+  advance the pin.
 - `Source/DSP/` is JUCE-free and C++17 (the Rack toolchain); the
   `RespiraDSPCxx17` target proves it with the Rack's `-fno-builtin`. No
   allocation, file I/O, locks or exceptions after construction, and no libm
