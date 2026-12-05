@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Set up Python for the checks
@@ -70,6 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Build and run the unit tier
@@ -84,6 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Build and run the unit tier
@@ -101,6 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Configure sanitized Clang build with libFuzzer
