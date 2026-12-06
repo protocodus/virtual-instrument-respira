@@ -1437,6 +1437,8 @@ a pitch wheel should do what it says.
 
 ## Build
 
+Initialize the shared DSP dependency with `git submodule update --init --recursive` before building.
+
 The engine, tools and tests need CMake 3.22 and a C++20 compiler (the engine
 itself is C++17); the Python checks need Python 3.
 
