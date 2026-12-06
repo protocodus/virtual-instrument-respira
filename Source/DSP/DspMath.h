@@ -4,33 +4,16 @@
 // libc++ spellings of these into out-of-line calls (its sqrt is a bit-serial
 // software routine there). The builtins are the same IEEE operations in line.
 
+#include "ProtocodusDSP/Math/Builtins.h"
+
 #include <cmath>
 #include <cstdint>
 
 namespace respira {
 
-// Where math errno is on (clang's default on Linux), clang still calls libm
-// for __builtin_sqrt, to set errno on a negative argument; the elementwise
-// builtin is the bare instruction, as no Sqrt here is ever given one.
-#if defined(__clang__) && defined(__has_builtin)
-#if __has_builtin(__builtin_elementwise_sqrt)
-#define RESPIRA_ELEMENTWISE_SQRT 1
-#endif
-#endif
-
-#if defined(__GNUC__) || defined(__clang__)
-#if defined(RESPIRA_ELEMENTWISE_SQRT)
-inline double Sqrt(double x) { return __builtin_elementwise_sqrt(x); }
-#else
-inline double Sqrt(double x) { return __builtin_sqrt(x); }
-#endif
-inline double Abs(double x) { return __builtin_fabs(x); }
-inline float Abs(float x) { return __builtin_fabsf(x); }
-#else
-inline double Sqrt(double x) { return std::sqrt(x); }
-inline double Abs(double x) { return std::fabs(x); }
-inline float Abs(float x) { return std::fabs(x); }
-#endif
+inline double Sqrt(double x) { return protocodus::dsp::math::Sqrt(x); }
+inline double Abs(double x) { return protocodus::dsp::math::Abs(x); }
+inline float Abs(float x) { return protocodus::dsp::math::Abs(x); }
 
 // The index of a word's lowest set bit (the word is not zero).
 #if defined(__GNUC__) || defined(__clang__)
@@ -43,9 +26,9 @@ inline int LowestBit(std::uint64_t bits) {
 }
 #endif
 
-inline double Min(double a, double b) { return a < b ? a : b; }
-inline double Max(double a, double b) { return a > b ? a : b; }
-inline double Clamp(double x, double low, double high) { return x < low ? low : (x > high ? high : x); }
+inline double Min(double a, double b) { return protocodus::dsp::math::Min(a, b); }
+inline double Max(double a, double b) { return protocodus::dsp::math::Max(a, b); }
+inline double Clamp(double x, double low, double high) { return protocodus::dsp::math::Clamp(x, low, high); }
 
 // The variance two cascaded one-pole low-passes, y += c (x - y), leave of
 // unit-variance white noise: c^4 (1 + r^2) / (1 - r^2)^3, r = 1 - c.

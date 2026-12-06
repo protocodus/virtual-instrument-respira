@@ -47,8 +47,11 @@ else()
     set(RESPIRA_WARNINGS -Wall -Wextra -Wpedantic)
 endif()
 
+add_subdirectory(External/ProtocodusDSP)
+
 add_library(RespiraDSP STATIC ${RESPIRA_DSP_SOURCES} ${RESPIRA_DSP_HEADERS})
 target_include_directories(RespiraDSP PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+target_link_libraries(RespiraDSP PUBLIC Protocodus::DSP)
 target_compile_features(RespiraDSP PUBLIC cxx_std_20)
 set_target_properties(RespiraDSP PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(RespiraDSP PRIVATE ${RESPIRA_WARNINGS})
@@ -58,6 +61,7 @@ target_compile_options(RespiraDSP PRIVATE ${RESPIRA_WARNINGS})
 if(NOT MSVC)
     add_library(RespiraDSPCxx17 OBJECT ${RESPIRA_DSP_SOURCES})
     target_include_directories(RespiraDSPCxx17 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(RespiraDSPCxx17 PRIVATE Protocodus::DSP)
     set_target_properties(RespiraDSPCxx17 PROPERTIES
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
@@ -72,7 +76,7 @@ find_package(Threads REQUIRED)
 add_executable(GenerateReedTuning Tools/GenerateReedTuning.cpp)
 target_include_directories(GenerateReedTuning PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source"
                                                       "${CMAKE_CURRENT_SOURCE_DIR}/Tools")
-target_link_libraries(GenerateReedTuning PRIVATE Threads::Threads)
+target_link_libraries(GenerateReedTuning PRIVATE Protocodus::DSP Threads::Threads)
 target_compile_options(GenerateReedTuning PRIVATE ${RESPIRA_WARNINGS})
 
 if(RESPIRA_BUILD_TOOLS)
@@ -84,21 +88,25 @@ if(RESPIRA_BUILD_TOOLS)
     # Single reed cells at a fixed pressure: pitch and air.
     add_executable(ProbeReed Tools/ProbeReed.cpp)
     target_include_directories(ProbeReed PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(ProbeReed PRIVATE Protocodus::DSP)
     target_compile_options(ProbeReed PRIVATE ${RESPIRA_WARNINGS})
 
     # Single 8' notes' harmonics against a published accordion measurement.
     add_executable(CompareHarmonics Tools/CompareHarmonics.cpp)
     target_include_directories(CompareHarmonics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(CompareHarmonics PRIVATE Protocodus::DSP)
     target_compile_options(CompareHarmonics PRIVATE ${RESPIRA_WARNINGS})
 
     # Single 8' finger attacks, with level calibration and estimator sensitivity.
     add_executable(CompareAttacks Tools/CompareAttacks.cpp)
     target_include_directories(CompareAttacks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(CompareAttacks PRIVATE Protocodus::DSP)
     target_compile_options(CompareAttacks PRIVATE ${RESPIRA_WARNINGS})
 
     # Single 8' notes' pitch and tone against loudness, against a bandoneon's.
     add_executable(CompareBandoneon Tools/CompareBandoneon.cpp)
     target_include_directories(CompareBandoneon PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+    target_link_libraries(CompareBandoneon PRIVATE Protocodus::DSP)
     target_compile_options(CompareBandoneon PRIVATE ${RESPIRA_WARNINGS})
 
     # Every key through every preset at three pressures, both ways: level,

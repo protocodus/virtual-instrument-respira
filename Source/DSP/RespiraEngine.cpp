@@ -1,5 +1,6 @@
 #include "RespiraEngine.h"
 
+#include "ProtocodusDSP/Math/FastMath.h"
 #include "ReedTuning.h"
 
 #include <algorithm>
@@ -202,7 +203,7 @@ constexpr double kLowestStepRate = 32000.0; // Hz: no reed steps slower (above)
 // internal step would spread most of the estimated fluctuation above 24 kHz,
 // where no one hears it.
 
-double DbToGain(double db) { return std::pow(10.0, db / 20.0); }
+double DbToGain(double db) { return protocodus::dsp::math::DecibelsToGain(db); }
 
 // The bellows' folds' levels against their estimate (Mechanics.h, Pleat and
 // Rustle), voiced by ear. Literal gains, not DbToGain: the Rack toolchain
@@ -274,8 +275,8 @@ constexpr double kMicHalfAngle = 75.0 * kPi / 180.0;
 // The pair's gains for a source x m to the right, at the source's power.
 void MicPair(double x, double width, float& left, float& right) {
     const double azimuth = std::atan2(x, kMicDistance), axis = width * kMicHalfAngle;
-    const double l = 1.0 + std::cos(azimuth + axis), r = 1.0 + std::cos(azimuth - axis);
-    const double norm = 1.0 / std::sqrt(l * l + r * r);
+    const double l = 1.0 + protocodus::dsp::math::Cos(azimuth + axis), r = 1.0 + protocodus::dsp::math::Cos(azimuth - axis);
+    const double norm = 1.0 / Sqrt(l * l + r * r);
     left = static_cast<float>(l * norm);
     right = static_cast<float>(r * norm);
 }
@@ -314,11 +315,12 @@ void Engine::BodyVoicing::SetLowShelf(Compartment::Section& s, double hz, double
         s.b0 = 1.0; s.b1 = s.b2 = s.a1 = s.a2 = 0.0;
         return;
     }
-    const double a = std::pow(10.0, gainDb / 40.0);
+    const double a = protocodus::dsp::math::DecibelsToGain(gainDb * 0.5);
     const double w0 = 2.0 * kPi * Min(hz, 0.45 * rate) / rate;
-    const double cw = std::cos(w0), sw = std::sin(w0);
-    const double alpha = 0.5 * sw * std::sqrt((a + 1.0 / a) * (1.0 / 0.7 - 1.0) + 2.0);
-    const double sq = 2.0 * std::sqrt(a) * alpha;
+    double sw = 0.0, cw = 0.0;
+    protocodus::dsp::math::SinCos(w0, sw, cw);
+    const double alpha = 0.5 * sw * Sqrt((a + 1.0 / a) * (1.0 / 0.7 - 1.0) + 2.0);
+    const double sq = 2.0 * Sqrt(a) * alpha;
     const double inv = 1.0 / ((a + 1.0) + (a - 1.0) * cw + sq);
     s.b0 = a * ((a + 1.0) - (a - 1.0) * cw + sq) * inv;
     s.b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw) * inv;
@@ -332,9 +334,11 @@ void Engine::BodyVoicing::SetPeak(Compartment::Section& s, double hz, double q, 
         s.b0 = 1.0; s.b1 = s.b2 = s.a1 = s.a2 = 0.0;
         return;
     }
-    const double a = std::pow(10.0, gainDb / 40.0);
+    const double a = protocodus::dsp::math::DecibelsToGain(gainDb * 0.5);
     const double w0 = 2.0 * kPi * Min(hz, 0.45 * rate) / rate;
-    const double cw = std::cos(w0), alpha = std::sin(w0) / (2.0 * q);
+    double sw = 0.0, cw = 0.0;
+    protocodus::dsp::math::SinCos(w0, sw, cw);
+    const double alpha = sw / (2.0 * q);
     const double inv = 1.0 / (1.0 + alpha / a);
     s.b0 = (1.0 + alpha * a) * inv;
     s.b1 = -2.0 * cw * inv;
@@ -353,16 +357,16 @@ void Engine::Compartment::Set(double depth, double open, double neck, double ray
     leakGain = leakScale;
     const double mass = kRho * neck / open, compliance = depth / kRhoC2;
     const double hz = 1.0 / (2.0 * kPi * Sqrt(mass * compliance)), q = Sqrt(mass / compliance) / (Sqrt(kRho * kRhoC2) + rayl);
-    double k = std::tan(kPi * Min(hz, 0.45 * rate) / rate), norm = 1.0 / (1.0 + k / q + k * k);
+    double k = protocodus::dsp::math::Tan(kPi * Min(hz, 0.45 * rate) / rate), norm = 1.0 / (1.0 + k / q + k * k);
     box.b0 = box.b2 = k * k * norm;
     box.b1 = 2.0 * box.b0;
     box.a1 = 2.0 * (k * k - 1.0) * norm;
     box.a2 = (1.0 - k / q + k * k) * norm;
     const double leakHz = Sqrt(kRhoC2 / kRho) * open / (kPi * neck * Sqrt(absorbed));
-    k = std::tan(kPi * Min(leakHz, 0.45 * rate) / rate);
+    k = protocodus::dsp::math::Tan(kPi * Min(leakHz, 0.45 * rate) / rate);
     leak.b0 = leak.b1 = k / (1.0 + k);
     leak.a1 = (k - 1.0) / (k + 1.0);
-    k = std::tan(kPi * Min(modesHz, 0.45 * rate) / rate), norm = 1.0 / ((1.0 + k) * (1.0 + k));
+    k = protocodus::dsp::math::Tan(kPi * Min(modesHz, 0.45 * rate) / rate), norm = 1.0 / ((1.0 + k) * (1.0 + k));
     modes.b0 = modes.b2 = norm;
     modes.b1 = -2.0 * norm;
     modes.a1 = 2.0 * (k * k - 1.0) * norm;
@@ -479,16 +483,16 @@ void Engine::Prepare(double sampleRate) {
     nearField.Prepare(rate);
     SetBody();
     rustle.Set(rate);
-    smoothing = 1.0 - std::exp(-1.0 / (0.02 * rate));
+    smoothing = 1.0 - protocodus::dsp::math::Exp(-1.0 / (0.02 * rate));
     // 0.002 a sample at 48 kHz, as it was at every rate until 0.1.26: a
     // 96 kHz session's meter then smoothed over 5 ms and shook twice as much.
     airSmoothing = 0.002 * 48000.0 / rate;
-    bendSmoothing = 1.0 - std::exp(-1.0 / (0.005 * rate));
-    wanderStep = 1.0 - std::exp(-6.283185307179586 * kHandWanderHz / rate);
-    wanderScale = kHandWander / std::sqrt(CascadeVariance(wanderStep));
+    bendSmoothing = 1.0 - protocodus::dsp::math::Exp(-1.0 / (0.005 * rate));
+    wanderStep = 1.0 - protocodus::dsp::math::Exp(-6.283185307179586 * kHandWanderHz / rate);
+    wanderScale = kHandWander / Sqrt(CascadeVariance(wanderStep));
     life.Prepare(rate);
     touch.Prepare(rate);
-    output.Prepare(rate, kBellowsGuard);
+    output.Prepare(rate, kBellowsGuard, protocodus::kTruePeakLimiter);
     room.Set(Room::kDecaySeconds, Room::kTrebleShare, rate);
     SetControls(controls);
     Reset();
@@ -589,7 +593,7 @@ void Engine::SetControls(const Controls& next) {
         if (info.steps > 0) controls[i] = std::floor(controls[i] + 0.5);
     }
     const int type = static_cast<int>(controls[kType]);
-    grilleCoeffBase = 1.0 - std::exp(-2.0 * kPi * Min(controls[kGrille] * BuildOf(type).cover, 0.45 * rate) / rate);
+    grilleCoeffBase = 1.0 - protocodus::dsp::math::Exp(-2.0 * kPi * Min(controls[kGrille] * BuildOf(type).cover, 0.45 * rate) / rate);
     grilleCoeffTarget = grilleCoeffBase;
     const int setting = static_cast<int>(controls[kOversampling]);
     const int nextOversample = StepsPerSample(setting);
@@ -679,8 +683,7 @@ void Engine::SetControls(const Controls& next) {
     room.SetWidth(controls[kWidth], untouched || (roomGain == 0.0 && roomGainTarget == 0.0));
     MicPair(kTrebleSideX, controls[kWidth], trebleMicL, trebleMicR);
     MicPair(kBassSideX, controls[kWidth], bassMicL, bassMicR);
-    micCos = std::cos(controls[kWidth] * kMicHalfAngle);
-    micSin = std::sin(controls[kWidth] * kMicHalfAngle);
+    protocodus::dsp::math::SinCos(controls[kWidth] * kMicHalfAngle, micSin, micCos);
     const auto reference = [&](double x, std::array<MicrophoneMotion, 2>& pair) {
         const double r = Sqrt(x * x + kMicDistance * kMicDistance);
         pair[0].SetReference(r, (kMicDistance * micCos - x * micSin) / r, rate);
@@ -756,7 +759,7 @@ void Engine::SetMasterTune(double cents) { masterTune = cents == cents ? Clamp(c
 
 void Engine::SetPitchBend(double amount) {
     const double semitones = kBendSemitones * (amount == amount ? Clamp(amount, -1.0, 1.0) : 0.0);
-    bend2Target = std::pow(2.0, semitones / 6.0);   // (2^(st/12))^2
+    bend2Target = protocodus::dsp::math::Exp2(semitones / 6.0);   // (2^(st/12))^2
 }
 
 void Engine::SetHand(double position) {
@@ -993,7 +996,7 @@ void Engine::BuildReed(Cell& c) {
                       chamberRate, controls[kLife], type);
     if (c.active && c.spec.chamber.sections != oldSections) RegridChamber(c.state, oldSections, c.spec.chamber.sections);
     if (c.tuning.master != 0.0) {
-        const double scale = std::pow(2.0, c.tuning.master / 1200.0);
+        const double scale = protocodus::dsp::math::Exp2(c.tuning.master / 1200.0);
         Retune(c.spec.push, scale);
         Retune(c.spec.pull, scale);
     }
@@ -1417,7 +1420,7 @@ void Engine::Render(float* left, float* right, int frames) {
                     // starts and stops without a step in the radiated flow.
                     if (c.open == lastTravel) c.lift = lastLift;
                     else {
-                        c.lift = c.open >= 1.0 ? 1.0 : c.open <= 0.0 ? 0.0 : 0.5 - 0.5 * std::cos(kPi * c.open);
+                        c.lift = c.open >= 1.0 ? 1.0 : c.open <= 0.0 ? 0.0 : 0.5 - 0.5 * protocodus::dsp::math::Cos(kPi * c.open);
                         lastTravel = c.open;
                         lastLift = c.lift;
                     }
@@ -1474,7 +1477,7 @@ void Engine::Render(float* left, float* right, int frames) {
             c.settled = c.settled || (c.held && c.open == travel[j]);
             double share = 1.0;
             if (!c.held || !c.settled) {
-                const double full = c.depth >= 1.0 ? 1.0 : 0.5 - 0.5 * std::cos(kPi * c.depth);
+                const double full = c.depth >= 1.0 ? 1.0 : 0.5 - 0.5 * protocodus::dsp::math::Cos(kPi * c.depth);
                 share = Min(1.0, c.lift / full);
             }
             open += share * spec.airWeight;
