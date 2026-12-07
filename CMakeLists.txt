@@ -177,6 +177,7 @@ if(BUILD_TESTING)
         endif()
         add_executable(RespiraDspFuzz Tests/DspFuzz.cpp ${RESPIRA_DSP_SOURCES})
         target_include_directories(RespiraDspFuzz PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source")
+        target_link_libraries(RespiraDspFuzz PRIVATE Protocodus::DSP)
         target_compile_options(RespiraDspFuzz PRIVATE
             -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
         target_link_options(RespiraDspFuzz PRIVATE -fsanitize=fuzzer,address,undefined)
