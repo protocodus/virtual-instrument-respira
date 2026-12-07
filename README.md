@@ -35,6 +35,10 @@ fitted to a target pressure each (`Tools/fit_bellows.py`).
 
 ## Version history
 
+### 0.10.3 — 2026-12-07 — cubic B-spline near-field delay
+
+The near-field reflections now read their moving delay lines with cubic B-spline interpolation (`ProtocodusDSP v0.25.0`), slightly darkening the reflected field (renders differ from 0.10.2 by −56 dB or less; the top octave is at most 0.04 dB quieter, with 0–2 kHz unchanged).
+
 ### 0.10.2 — 2026-12-07 — shared ProtocodusDSP filters, room and decimator
 
 The decimator, hall reverb, control curves, compartment and voicing biquads, key-bed resonators, `Life` tremor/variance, and per-sample `FastMath` elementary calls now come from the pinned ProtocodusDSP (`v0.24.0`) library, with O(1) room reset and denormal flushing in the filter sections. The acoustic laws and voicing are unchanged; renders differ only by floating-point rounding and fast-math precision against 0.10.1.

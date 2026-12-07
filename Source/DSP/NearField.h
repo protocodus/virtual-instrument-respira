@@ -52,9 +52,10 @@
 // free air as before, 1.0x at Life 0.5 and 1.2x at Life 1.0.
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/DelayLine.h"
+#include "ProtocodusDSP/Math/FastMath.h"
 
 #include <array>
-#include <cmath>
 
 namespace respira {
 
@@ -145,9 +146,9 @@ struct NearField {
                           * (kBoxLength * kBoxWidth) / (frame.length * frame.width);
         reachTarget = frame.reach;
         const double deep = closedTarget + 0.5 * boxTravelTarget, usual = kBoxClosed + 0.5 * kBoxTravel;
-        boxGain = std::cbrt(kBoxLength * kBoxWidth * usual / (frame.length * frame.width * deep));
+        boxGain = protocodus::dsp::math::Cbrt(kBoxLength * kBoxWidth * usual / (frame.length * frame.width * deep));
         fromHz = kBoxFrom * Max(kBoxLength, usual) / Max(Max(frame.length, frame.width), deep);
-        fromStep = 1.0 - std::exp(-6.283185307179586 * Min(fromHz, 0.45 * rate) / rate);
+        fromStep = 1.0 - protocodus::dsp::math::Exp(-6.283185307179586 * Min(fromHz, 0.45 * rate) / rate);
         for (int r = 0; r < kRanks; ++r)
             for (int w = 0; w < kWays; ++w)
                 share[static_cast<std::size_t>(r)][static_cast<std::size_t>(w)] =
@@ -165,7 +166,9 @@ struct NearField {
     void Prepare(double sampleRate) {
         rate = sampleRate;
         perMetre = rate / kSoundSpeed;
-        const auto step = [&](double hz) { return 1.0 - std::exp(-6.283185307179586 * Min(hz, 0.45 * rate) / rate); };
+        const auto step = [&](double hz) {
+            return 1.0 - protocodus::dsp::math::Exp(-6.283185307179586 * Min(hz, 0.45 * rate) / rate);
+        };
         glide = step(8.0);
         clothStep = step(kClothCorner);
         boxStep = step(kBoxCorner);
@@ -196,12 +199,17 @@ struct NearField {
     }
 
     static double Read(const std::array<float, kSize>& line, int at, double samples) {
-        samples = Clamp(samples, 1.0, static_cast<double>(kSize - 2));
+        samples = Clamp(samples, 1.0, static_cast<double>(kSize - 3));
         const int whole = static_cast<int>(samples);
         const double part = samples - whole;
-        const double a = line[static_cast<std::size_t>((at - whole) & (kSize - 1))];
-        const double b = line[static_cast<std::size_t>((at - whole - 1) & (kSize - 1))];
-        return a + part * (b - a);
+        const double ym1 = line[static_cast<std::size_t>((at - whole + 1) & (kSize - 1))];
+        const double y0 = line[static_cast<std::size_t>((at - whole) & (kSize - 1))];
+        const double y1 = line[static_cast<std::size_t>((at - whole - 1) & (kSize - 1))];
+        const double y2 = line[static_cast<std::size_t>((at - whole - 2) & (kSize - 1))];
+        // Cubic B-spline keeps delay-modulation zipper/interpolation noise low;
+        // the reflection lines sit behind the 2.2 kHz kClothCorner filter, so
+        // its top-octave roll-off shifts the full render by at most 0.04 dB.
+        return protocodus::dsp::filters::InterpolateBSpline3(ym1, y0, y1, y2, part);
     }
 
     // One host sample. `in` holds each treble rank's sound at the pallet

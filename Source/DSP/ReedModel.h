@@ -23,9 +23,8 @@
 // measurement of a particular instrument.
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Math/FastMath.h"
 #include "ProtocodusDSP/Math/Simd.h"
-
-#include <cmath>
 
 namespace respira {
 
@@ -89,8 +88,8 @@ inline ReedSpec MakeReed(double f0, double q, double setScale = 1.0,
     // q is the bare tongue's quality factor in air.
     ReedSpec r;
     const double clearance = kClearance * clearanceScale;
-    r.length = std::fmin(0.075, std::fmax(0.008, 0.026 * std::pow(440.0 / f0, 0.45) * lengthScale));
-    r.width = std::fmin(0.0052, std::fmax(0.0014, 0.0024 * std::pow(440.0 / f0, 0.15) * widthScale));
+    r.length = Min(0.075, Max(0.008, 0.026 * protocodus::dsp::math::Pow(440.0 / f0, 0.45) * lengthScale));
+    r.width = Min(0.0052, Max(0.0014, 0.0024 * protocodus::dsp::math::Pow(440.0 / f0, 0.15) * widthScale));
     // The reed plate's thickness, the slot's depth: it varies between
     // instruments. 2.0-3.5 mm was chosen by ear over two thirds of it
     // (Docs/decisions.md). At 70 dBA it keeps A#2-A3 inside their slots,
@@ -117,8 +116,8 @@ inline ReedSpec MakeReed(double f0, double q, double setScale = 1.0,
     r.rest = -0.704 * (0.0001 + 0.010 * r.length) * setScale;
     r.clearArea = (2.0 * r.length + r.width) * clearance;
     // First cantilever mode: f = 0.1615 (t / L^2) sqrt(E / rho).
-    const double thickness = f0 * r.length * r.length / (0.1615 * std::sqrt(kSteelE / kSteelDensity));
-    const double profileMass = 0.18 + 0.42 * std::fmin(1.0, std::fmax(0.0, (r.length - 0.019) / 0.011));
+    const double thickness = f0 * r.length * r.length / (0.1615 * Sqrt(kSteelE / kSteelDensity));
+    const double profileMass = 0.18 + 0.42 * Min(1.0, Max(0.0, (r.length - 0.019) / 0.011));
     const double tongueMass = profileMass * 0.25 * kSteelDensity * r.length * r.width * thickness;
     r.area = 0.39 * r.length * r.width;
     r.pistonArea = Clamp(profileMass * profileScale, 0.14, 0.72) * r.area;
@@ -131,7 +130,7 @@ inline ReedSpec MakeReed(double f0, double q, double setScale = 1.0,
     // tip compliance, where Okada measured 0.24 (Adachi et al., Forum
     // Acusticum 2026). The weight adds mass, not air loss, so the damping
     // stays that of the bare tongue (and Q rises).
-    const double stiffness = std::fmax(tongueMass * w0 * w0, r.area * 1000.0 / (0.125 * basePlate));
+    const double stiffness = Max(tongueMass * w0 * w0, r.area * 1000.0 / (0.125 * basePlate));
     // A voiced tongue's finite distal thickness (profileMass * thickness) means
     // its upper face clears the bottom of the plate at r.exit = r.plate +
     // tipThickness, and its half-thickness camber sweeps upper-slot closure
@@ -174,7 +173,7 @@ inline ReedSpec MakeReed(double f0, double q, double setScale = 1.0,
     // left the low and middle reeds' breath 10-25 dB under a bandoneon's below
     // 2 kHz, against their harmonics. The noise it is scaled by is uniform,
     // with an RMS of 1 / sqrt(3).
-    r.breath = std::sqrt(3.0) * 0.05 * std::sqrt(r.width + 2.0 * r.length / 7.0) / (r.width + 2.0 * r.length / 3.0);
+    r.breath = Sqrt(3.0) * 0.05 * Sqrt(r.width + 2.0 * r.length / 7.0) / (r.width + 2.0 * r.length / 3.0);
     r.eddyShare = (r.width + 2.0 * r.length / 9.0) / (r.width + 2.0 * r.length / 7.0);
     r.edge = 2.0 * r.length / 3.0 + r.width;
     r.cube = r.length * r.length * r.length;
@@ -205,8 +204,8 @@ constexpr double kTuningRate = 96000.0;
 // returns the stiffness that swings at the tuned W at stepRate.
 inline double StepStiffness(double omega2, double stepRate) {
     if (stepRate == kTuningRate) return omega2;   // the table's own rate, to the bit
-    const double tuned = kTuningRate * std::asin(0.5 * std::sqrt(omega2) / kTuningRate);
-    const double w = 2.0 * stepRate * std::sin(tuned / stepRate);
+    const double tuned = kTuningRate * protocodus::dsp::math::Asin(0.5 * Sqrt(omega2) / kTuningRate);
+    const double w = 2.0 * stepRate * protocodus::dsp::math::Sin(tuned / stepRate);
     return w * w;
 }
 
@@ -327,10 +326,10 @@ inline ChamberSpec MakeChamber(const ReedSpec& r, double f0, bool bassBox, doubl
     const double width = r.width + 0.004, L = r.length;
     double depth = (0.003 + 0.2 * L) * depthScale;
     const double path = bassBox ? 2.0 : 1.0;
-    c.ventArea = 6.0e-5 * std::sqrt(L / 0.026) * (bassBox ? 1.7 : 1.0) * holeScale;
-    c.palletInertance = path * kRho * (0.006 + 1.7 * std::sqrt(c.ventArea / kPi)) / c.ventArea;
-    c.endInertance = kRho * 0.85 * std::sqrt(c.ventArea / kPi) / c.ventArea;
-    const double rim = 2.0 * std::sqrt(kPi * c.ventArea);
+    c.ventArea = 6.0e-5 * Sqrt(L / 0.026) * (bassBox ? 1.7 : 1.0) * holeScale;
+    c.palletInertance = path * kRho * (0.006 + 1.7 * Sqrt(c.ventArea / kPi)) / c.ventArea;
+    c.endInertance = kRho * 0.85 * Sqrt(c.ventArea / kPi) / c.ventArea;
+    const double rim = 2.0 * Sqrt(kPi * c.ventArea);
     c.padFilm = 12.0 * kMu * kPadOverlap * rim * rim / (c.ventArea * c.ventArea * c.ventArea);
     const auto inertance = [&] { return c.palletInertance + path * kRho * 0.6 * L / (width * depth); };
     const double minResonance = 1.4 * f0, w = 2.0 * kPi * minResonance;
@@ -338,14 +337,14 @@ inline ChamberSpec MakeChamber(const ReedSpec& r, double f0, bool bassBox, doubl
     // f_H >= minResonance. The duct's first resonance sits 10-15 % above it.
     for (int i = 0; i < 40 && kRhoC2 / (inertance() * L * width * depth) < w * w; ++i) depth *= 0.9;
     const double area = width * depth;
-    const int n = static_cast<int>(Clamp(std::floor(L / Max(kSectionLength, 500.0 / stepRate)), 1.0, kMaxSections));
+    const int n = static_cast<int>(Clamp(protocodus::dsp::math::Floor(L / Max(kSectionLength, 500.0 / stepRate)), 1.0, kMaxSections));
     const double dx = L / n;
     c.sections = n;
     c.sectionStiffness = kRhoC2 / (area * dx);
     c.sectionInertance = kRho * dx / area;
     const double w1 = kPi * 343.0 / (2.0 * L);
-    const double tauKirchhoff = ((width + depth) / area) * (1.474 * std::sqrt(kMu / kRho)) / std::sqrt(2.0 * w1 * w1 * w1);
-    c.wallLoss = std::fmin(2.0 * chamberScale * tauKirchhoff, Max(0.0, 0.25 * (dx * dx * stepRate / (343.0 * 343.0) - 1.0 / stepRate)));
+    const double tauKirchhoff = ((width + depth) / area) * (1.474 * Sqrt(kMu / kRho)) / Sqrt(2.0 * w1 * w1 * w1);
+    c.wallLoss = Min(2.0 * chamberScale * tauKirchhoff, Max(0.0, 0.25 * (dx * dx * stepRate / (343.0 * 343.0) - 1.0 / stepRate)));
     // Half a section to the hole; the bass air path's second length as before.
     c.channelInertance = kRho * 0.5 * dx / area + (path - 1.0) * kRho * 0.6 * L / area;
     double sum = 0.0;

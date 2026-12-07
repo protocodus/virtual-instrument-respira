@@ -6,9 +6,9 @@
 // Tools/GenerateReedTuning.cpp, which tunes every reed offline.
 
 #include "ReedModel.h"
+#include "ProtocodusDSP/Math/FastMath.h"
 
 #include <array>
-#include <cmath>
 #include <cstdint>
 
 namespace respira {
@@ -47,7 +47,7 @@ constexpr int kHighestReed = 97;
 
 inline int PitchClass(int key) { return ((key % 12) + 12) % 12; }
 
-inline double NoteHz(double note) { return 440.0 * std::pow(2.0, (note - 69.0) / 12.0); }
+inline double NoteHz(double note) { return 440.0 * protocodus::dsp::math::Exp2((note - 69.0) / 12.0); }
 
 // The instrument's build, the Type control: which kind of accordion the
 // reeds, their plates, their chambers, the reed sets the treble carries and
@@ -230,9 +230,9 @@ inline double RankNote(int rank, int key, double musetteCents, double beatExp = 
         // defaulting to f^0.51 as a Hohner's two-reed musette beats from C4 to C6
         // (0.25-0.75 at 90 %, 18 cents at A4; Tools/measure_musette.py).
         const double f = NoteHz(key);
-        const double beat440 = 440.0 * (std::pow(2.0, musetteCents / 1200.0) - 1.0);
-        const double beat = beat440 * std::pow(f / 440.0, beatExp);
-        const double cents = 1200.0 * std::log2(1.0 + beat / f);
+        const double beat440 = 440.0 * (protocodus::dsp::math::Exp2(musetteCents / 1200.0) - 1.0);
+        const double beat = beat440 * protocodus::dsp::math::Pow(f / 440.0, beatExp);
+        const double cents = 1200.0 * protocodus::dsp::math::Log2(1.0 + beat / f);
         return key + (rank == kRankMPlus ? cents : -cents) / 100.0;
     }
     case kRankH: {
@@ -332,7 +332,7 @@ inline double TuneCents(int rank, int index, int side, double life, int type, do
 // their plates (236, 633 and 743 Hz) gave first-mode Qs of 200-400
 // (Nussbaumer and Agarwal, ICA 2016, paper 756, section 4.1); this gives 207,
 // 279 and 293 there.
-inline double ReedQ(double hz) { return 250.0 * std::pow(hz / 440.0, 0.3); }
+inline double ReedQ(double hz) { return 250.0 * protocodus::dsp::math::Pow(hz / 440.0, 0.3); }
 
 // A reed sounds below its natural frequency under its air load; the tuning
 // table holds natural / wanted for each reed at kTuningPressure.
@@ -402,7 +402,7 @@ inline CellSpec MakeCell(int rank, int key, double musetteCents, const float* ra
                                  build.beatExp);
     spec.hz = NoteHz(note);
     const bool tremolo = rank == kRankMMinus || rank == kRankMPlus;
-    const double detune = tremolo ? 100.0 * std::fabs(note - key) : 0.0;   // cents
+    const double detune = tremolo ? 100.0 * Abs(note - key) : 0.0;   // cents
     spec.bass = !IsTreble(rank);
     spec.cassotto = !spec.bass && build.cassotto[static_cast<std::size_t>(rank)];
     // Probe at 400 Pa (Tools/ProbeReed): 0.64 L/s at C2, 0.47 at C3, 0.22 at C4,
@@ -419,11 +419,11 @@ inline CellSpec MakeCell(int rank, int key, double musetteCents, const float* ra
     }
     if (tremolo) {
         if (type == kTypeDefault)
-            spec.voiceGain *= std::pow(10.0, s * kTremoloSpreadDb * Unit(Hash(hc, 9)) / 20.0);
+            spec.voiceGain *= protocodus::dsp::math::Exp10(s * kTremoloSpreadDb * Unit(Hash(hc, 9)) / 20.0);
         else if (build.tremolo == 0.0)
-            spec.voiceGain *= std::pow(10.0, build.outerGainDb / 20.0);
+            spec.voiceGain *= protocodus::dsp::math::Exp10(build.outerGainDb / 20.0);
         else
-            spec.voiceGain *= std::pow(10.0, (build.outerGainDb + s * 3.0 * Unit(Hash(hc, 9))) / 20.0);
+            spec.voiceGain *= protocodus::dsp::math::Exp10((build.outerGainDb + s * 3.0 * Unit(Hash(hc, 9))) / 20.0);
     }
     const bool outerTremolo = type != kTypeDefault && tremolo;
     const double blockScale = spec.bass ? 1.0 : build.block * (outerTremolo ? build.outerBlock : 1.0);
@@ -431,7 +431,7 @@ inline CellSpec MakeCell(int rank, int key, double musetteCents, const float* ra
     const double baseRatio = ratios ? 0.5 * (static_cast<double>(ratios[0]) + static_cast<double>(ratios[1])) : 1.0;
     for (int side = 0; side < 2; ++side) {
         const ReedVariation v = BuildVariation(rank, index, side, life, type);
-        const double wanted = spec.hz * std::pow(2.0, TuneCents(rank, index, side, life, type, detune) / 1200.0);
+        const double wanted = spec.hz * protocodus::dsp::math::Exp2(TuneCents(rank, index, side, life, type, detune) / 1200.0);
         if (side == 0) {
             const ReedSpec chamberReed = BuildReedSpec(wanted, spec.hz, rank, v, s, type);
             spec.chamber = MakeChamber(chamberReed, wanted, spec.bass, stepRate, v.chamberScale, v.ventScale,
