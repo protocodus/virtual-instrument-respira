@@ -4,9 +4,9 @@
 // libc++ spellings of these into out-of-line calls (its sqrt is a bit-serial
 // software routine there). The builtins are the same IEEE operations in line.
 
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Math/Builtins.h"
 
-#include <cmath>
 #include <cstdint>
 
 namespace respira {
@@ -32,9 +32,6 @@ inline double Clamp(double x, double low, double high) { return protocodus::dsp:
 
 // The variance two cascaded one-pole low-passes, y += c (x - y), leave of
 // unit-variance white noise: c^4 (1 + r^2) / (1 - r^2)^3, r = 1 - c.
-inline double CascadeVariance(double c) {
-    const double r = 1.0 - c, d = 1.0 - r * r;
-    return c * c * c * c * (1.0 + r * r) / (d * d * d);
-}
+inline double CascadeVariance(double c) { return protocodus::dsp::filters::CascadeVariance(c); }
 
 } // namespace respira

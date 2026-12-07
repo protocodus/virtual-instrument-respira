@@ -3,10 +3,6 @@
 #include "ProtocodusDSP/Math/FastMath.h"
 #include "ReedTuning.h"
 
-#include <algorithm>
-#include <cmath>
-#include <initializer_list>
-
 namespace respira {
 
 namespace {
@@ -274,7 +270,7 @@ constexpr double kMicHalfAngle = 75.0 * kPi / 180.0;
 
 // The pair's gains for a source x m to the right, at the source's power.
 void MicPair(double x, double width, float& left, float& right) {
-    const double azimuth = std::atan2(x, kMicDistance), axis = width * kMicHalfAngle;
+    const double azimuth = protocodus::dsp::math::Atan2(x, kMicDistance), axis = width * kMicHalfAngle;
     const double l = 1.0 + protocodus::dsp::math::Cos(azimuth + axis), r = 1.0 + protocodus::dsp::math::Cos(azimuth - axis);
     const double norm = 1.0 / Sqrt(l * l + r * r);
     left = static_cast<float>(l * norm);
@@ -292,7 +288,7 @@ void RegridChamber(CellState& state, int oldCount, int newCount) {
         const int start = i * oldCount, end = start + oldCount;
         double sum = 0.0;
         for (int j = start / newCount; j * newCount < end; ++j) {
-            const int overlap = std::min(end, (j + 1) * newCount) - std::max(start, j * newCount);
+            const int overlap = Min(end, (j + 1) * newCount) - Max(start, j * newCount);
             sum += overlap * state.p[j];
         }
         pressure[i] = sum / oldCount;
@@ -310,41 +306,26 @@ void RegridChamber(CellState& state, int oldCount, int newCount) {
 
 } // namespace
 
-void Engine::BodyVoicing::SetLowShelf(Compartment::Section& s, double hz, double gainDb, double rate) {
+static_assert(alignof(Engine) <= 8, "Engine must keep alignof <= 8 for Rack phdsp64");
+
+void Engine::BodyVoicing::SetLowShelf(protocodus::dsp::filters::Biquad& s, double hz, double gainDb, double rate) {
     if (Abs(gainDb) < 1.0e-6) {
-        s.b0 = 1.0; s.b1 = s.b2 = s.a1 = s.a2 = 0.0;
+        s.SetCoefficients({});
         return;
     }
     const double a = protocodus::dsp::math::DecibelsToGain(gainDb * 0.5);
-    const double w0 = 2.0 * kPi * Min(hz, 0.45 * rate) / rate;
-    double sw = 0.0, cw = 0.0;
-    protocodus::dsp::math::SinCos(w0, sw, cw);
-    const double alpha = 0.5 * sw * Sqrt((a + 1.0 / a) * (1.0 / 0.7 - 1.0) + 2.0);
-    const double sq = 2.0 * Sqrt(a) * alpha;
-    const double inv = 1.0 / ((a + 1.0) + (a - 1.0) * cw + sq);
-    s.b0 = a * ((a + 1.0) - (a - 1.0) * cw + sq) * inv;
-    s.b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw) * inv;
-    s.b2 = a * ((a + 1.0) - (a - 1.0) * cw - sq) * inv;
-    s.a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cw) * inv;
-    s.a2 = ((a + 1.0) + (a - 1.0) * cw - sq) * inv;
+    const double q = 1.0 / Sqrt((a + 1.0 / a) * (1.0 / 0.7 - 1.0) + 2.0);
+    s.SetCoefficients(protocodus::dsp::filters::Design(
+        protocodus::dsp::filters::Shape::LowShelf, hz, q, gainDb, rate));
 }
 
-void Engine::BodyVoicing::SetPeak(Compartment::Section& s, double hz, double q, double gainDb, double rate) {
+void Engine::BodyVoicing::SetPeak(protocodus::dsp::filters::Biquad& s, double hz, double q, double gainDb, double rate) {
     if (Abs(gainDb) < 1.0e-6) {
-        s.b0 = 1.0; s.b1 = s.b2 = s.a1 = s.a2 = 0.0;
+        s.SetCoefficients({});
         return;
     }
-    const double a = protocodus::dsp::math::DecibelsToGain(gainDb * 0.5);
-    const double w0 = 2.0 * kPi * Min(hz, 0.45 * rate) / rate;
-    double sw = 0.0, cw = 0.0;
-    protocodus::dsp::math::SinCos(w0, sw, cw);
-    const double alpha = sw / (2.0 * q);
-    const double inv = 1.0 / (1.0 + alpha / a);
-    s.b0 = (1.0 + alpha * a) * inv;
-    s.b1 = -2.0 * cw * inv;
-    s.b2 = (1.0 - alpha * a) * inv;
-    s.a1 = -2.0 * cw * inv;
-    s.a2 = (1.0 - alpha / a) * inv;
+    s.SetCoefficients(protocodus::dsp::filters::Design(
+        protocodus::dsp::filters::Shape::Peak, hz, q, gainDb, rate));
 }
 
 // Per unit of cover area the holes' air mass is rho l' / open and the
@@ -357,26 +338,19 @@ void Engine::Compartment::Set(double depth, double open, double neck, double ray
     leakGain = leakScale;
     const double mass = kRho * neck / open, compliance = depth / kRhoC2;
     const double hz = 1.0 / (2.0 * kPi * Sqrt(mass * compliance)), q = Sqrt(mass / compliance) / (Sqrt(kRho * kRhoC2) + rayl);
-    double k = protocodus::dsp::math::Tan(kPi * Min(hz, 0.45 * rate) / rate), norm = 1.0 / (1.0 + k / q + k * k);
-    box.b0 = box.b2 = k * k * norm;
-    box.b1 = 2.0 * box.b0;
-    box.a1 = 2.0 * (k * k - 1.0) * norm;
-    box.a2 = (1.0 - k / q + k * k) * norm;
+    box.SetCoefficients(protocodus::dsp::filters::Design(
+        protocodus::dsp::filters::Shape::LowPass, hz, q, 0.0, rate));
     const double leakHz = Sqrt(kRhoC2 / kRho) * open / (kPi * neck * Sqrt(absorbed));
-    k = protocodus::dsp::math::Tan(kPi * Min(leakHz, 0.45 * rate) / rate);
-    leak.b0 = leak.b1 = k / (1.0 + k);
-    leak.a1 = (k - 1.0) / (k + 1.0);
-    k = protocodus::dsp::math::Tan(kPi * Min(modesHz, 0.45 * rate) / rate), norm = 1.0 / ((1.0 + k) * (1.0 + k));
-    modes.b0 = modes.b2 = norm;
-    modes.b1 = -2.0 * norm;
-    modes.a1 = 2.0 * (k * k - 1.0) * norm;
-    modes.a2 = (1.0 - k) * (1.0 - k) * norm;
+    leak.SetLowPass(rate, leakHz);
+    modes.SetCoefficients(protocodus::dsp::filters::Design(
+        protocodus::dsp::filters::Shape::HighPass, modesHz, 0.5, 0.0, rate));
 }
 
 void Engine::Compartment::FlushTiny() {
-    for (Section* s : { &box, &leak, &modes })
-        if (Abs(s->z1) >= 1.0e-30 || Abs(s->z2) >= 1.0e-30) return;
-    Clear();
+    if (Abs(box.z1) < 1.0e-30 && Abs(box.z2) < 1.0e-30
+        && Abs(leak.z1) < 1.0e-30
+        && Abs(modes.z1) < 1.0e-30 && Abs(modes.z2) < 1.0e-30)
+        Clear();
 }
 
 void Engine::BodyVoicing::Set(const Voicing& v, double rate) {
@@ -386,9 +360,10 @@ void Engine::BodyVoicing::Set(const Voicing& v, double rate) {
 }
 
 void Engine::BodyVoicing::FlushTiny() {
-    for (Compartment::Section* s : { &low, &mid, &high })
-        if (Abs(s->z1) >= 1.0e-30 || Abs(s->z2) >= 1.0e-30) return;
-    Clear();
+    if (Abs(low.z1) < 1.0e-30 && Abs(low.z2) < 1.0e-30
+        && Abs(mid.z1) < 1.0e-30 && Abs(mid.z2) < 1.0e-30
+        && Abs(high.z1) < 1.0e-30 && Abs(high.z2) < 1.0e-30)
+        Clear();
 }
 
 void Engine::Hand::Tick(double dt, double momentum, const double* drive, double driveVelocity) {
@@ -590,7 +565,7 @@ void Engine::SetControls(const Controls& next) {
         const ControlInfo& info = kControlInfo[static_cast<std::size_t>(i)];
         const double v = next[i];
         controls[i] = v == v ? Clamp(v, info.min, info.max) : info.initial;
-        if (info.steps > 0) controls[i] = std::floor(controls[i] + 0.5);
+        if (info.steps > 0) controls[i] = protocodus::dsp::math::Floor(controls[i] + 0.5);
     }
     const int type = static_cast<int>(controls[kType]);
     grilleCoeffBase = 1.0 - protocodus::dsp::math::Exp(-2.0 * kPi * Min(controls[kGrille] * BuildOf(type).cover, 0.45 * rate) / rate);
@@ -674,7 +649,7 @@ void Engine::SetControls(const Controls& next) {
     const auto count = [](const Register& r) { int n = 0; for (bool on : r.ranks) n += on ? 1 : 0; return n; };
     double trimDb = kRegisterTrimDb[static_cast<std::size_t>(reg)];
     if (sounding.ranks != kRegisters[static_cast<std::size_t>(reg)].ranks)
-        trimDb += 10.0 * std::log10(static_cast<double>(count(kRegisters[static_cast<std::size_t>(reg)])) / count(sounding));
+        trimDb += 10.0 * protocodus::dsp::math::Log10(static_cast<double>(count(kRegisters[static_cast<std::size_t>(reg)])) / count(sounding));
     for (std::size_t i = 0; i < kRegisters.size(); ++i)
         if (kRegisters[i].ranks == sounding.ranks) trimDb = kRegisterTrimDb[i];
     trebleGainTarget = DbToGain(trimDb + BuildOf(type).trim);
@@ -788,7 +763,7 @@ double Engine::Travel() const {
     if (!autoHand) return Clamp(hand.position, 0.0, 1.0);
     const double volume = BuildOf(static_cast<int>(controls[kType])).frame.bellowsVolume;
     const double turns = 0.5 + player.drive * controls[kBellows] * 1.0e-3 / volume;
-    const double fold = turns - 2.0 * std::floor(0.5 * turns);
+    const double fold = turns - 2.0 * protocodus::dsp::math::Floor(0.5 * turns);
     return fold > 1.0 ? 2.0 - fold : fold;
 }
 
@@ -1280,7 +1255,7 @@ void Engine::Render(float* left, float* right, int frames) {
             if (speed < kManualRefSpeed) {
                 const double u = speed / kManualRefSpeed;
                 const double active = Clamp((speed - 0.001) / 0.004, 0.0, 1.0);
-                double shaped = speed + active * (kManualRefSpeed * std::pow(u, 0.48) - speed);
+                double shaped = speed + active * (kManualRefSpeed * protocodus::dsp::math::Pow(u, 0.48) - speed);
                 const double signedP = hand.velocity < 0.0 ? pressure : -pressure;
                 if (signedP < 220.0)
                     shaped *= 1.0 + 2.4 * active * (1.0 - u) * Clamp((220.0 - signedP) / 220.0, 0.0, 2.0);

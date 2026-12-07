@@ -1,8 +1,9 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
+#include "ProtocodusDSP/Math/FastMath.h"
 
-#include <cmath>
 #include <cstdint>
 
 namespace respira {
@@ -29,8 +30,8 @@ struct Life {
     struct Drift {
         double a = 0.0, b = 0.0, step = 0.0, scale = 0.0;
         void Set(double hz) {
-            step = 1.0 - std::exp(-2.0 * 3.141592653589793 * hz / kControlRate);
-            scale = 1.0 / std::sqrt(CascadeVariance(step));
+            step = 1.0 - protocodus::dsp::math::Exp(-2.0 * 3.141592653589793 * hz / kControlRate);
+            scale = 1.0 / Sqrt(CascadeVariance(step));
         }
         double Tick(double draw) {
             a += step * (draw - a);
@@ -40,26 +41,21 @@ struct Life {
         void Clear() { a = b = 0.0; }
     } effortDrift, sideDrift, depthDrift;
     struct Tremor {
-        double b0 = 0.0, a1 = 0.0, a2 = 0.0, z1 = 0.0, z2 = 0.0, scale = 0.0;
+        protocodus::dsp::filters::Biquad filter;
+        double scale = 0.0;
         void Set(double hz, double q) {
-            const double k = std::tan(3.141592653589793 * hz / kControlRate);
-            const double norm = 1.0 / (1.0 + k / q + k * k);
-            b0 = (k / q) * norm;
-            a1 = 2.0 * (k * k - 1.0) * norm;
-            a2 = (1.0 - k / q + k * k) * norm;
+            filter.SetCoefficients(protocodus::dsp::filters::Design(
+                protocodus::dsp::filters::Shape::BandPass, hz, q, 0.0, kControlRate));
             // The (1 - z^-2) zeros make the output x[n] - x[n-2] of the all-pole
             // process, whose variance is 2 (r0 - r2) = 2 / (1 - a2) for unit
             // white noise, so normalize by that. The all-pole variance alone
             // left the tremor at 0.4 RMS, not 1.
-            scale = std::sqrt((1.0 - a2) / 2.0) / b0;
+            scale = Sqrt((1.0 - filter.a2) * 0.5) / filter.b0;
         }
         double Tick(double draw) {
-            const double y = b0 * draw + z1;
-            z1 = -a1 * y + z2;
-            z2 = -b0 * draw - a2 * y;
-            return Clamp(y * scale, -1.5, 1.5);
+            return Clamp(filter.Process(draw) * scale, -1.5, 1.5);
         }
-        void Clear() { z1 = z2 = 0.0; }
+        void Clear() { filter.Clear(); }
     } effortTremor;
 
     std::uint32_t seed = 0x6c696665u;
@@ -69,7 +65,7 @@ struct Life {
 
     void Prepare(double rate) {
         phaseStep = kControlRate / rate;
-        glide = 1.0 - std::exp(-1.0 / (0.04 * kControlRate));
+        glide = 1.0 - protocodus::dsp::math::Exp(-1.0 / (0.04 * kControlRate));
         effortDrift.Set(0.65);
         effortTremor.Set(6.5, 3.5);
         sideDrift.Set(0.27);

@@ -48,6 +48,8 @@
 #include "Room.h"
 #include "ReedBank.h"
 #include "RespiraControls.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
+#include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Math/Random.h"
 
 #include <array>
@@ -141,16 +143,8 @@ private:
     // one-pole low-pass and a second-order high-pass (Engine::Compartment::Set).
     // Each is bilinear and prewarped, in transposed direct form II.
     struct Compartment {
-        struct Section {
-            double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0, z1 = 0.0, z2 = 0.0;
-            double Process(double x) {
-                const double y = b0 * x + z1;
-                z1 = b1 * x - a1 * y + z2;
-                z2 = b2 * x - a2 * y;
-                return y;
-            }
-        };
-        Section box, leak, modes;
+        protocodus::dsp::filters::Biquad box, modes;
+        protocodus::dsp::filters::OnePoleSection leak;
         double leakGain = 1.0;
         // depth m, open fraction of the cover, effective hole length m
         // (thickness plus end corrections), cloth behind it in rayl, the
@@ -159,7 +153,7 @@ private:
         // leakScale sets the depth-mode leak's sign and level against the box.
         void Set(double depth, double open, double neck, double rayl, double absorbed, double modesHz, double rate,
                  double leakScale = 1.0);
-        void Clear() { box.z1 = box.z2 = leak.z1 = leak.z2 = modes.z1 = modes.z2 = 0.0; }
+        void Clear() { box.Clear(); leak.Reset(); modes.Clear(); }
         void FlushTiny();
         double Process(double x) { return box.Process(x) + leakGain * modes.Process(leak.Process(x)); }
     };
@@ -167,11 +161,11 @@ private:
     // Passive treble cabinet/grille acoustic coloration for each national build
     // (Voicing in ReedBank.h), placed ahead of Grille in direct + reflections.
     struct BodyVoicing {
-        Compartment::Section low, mid, high;
-        static void SetLowShelf(Compartment::Section& s, double hz, double gainDb, double rate);
-        static void SetPeak(Compartment::Section& s, double hz, double q, double gainDb, double rate);
+        protocodus::dsp::filters::Biquad low, mid, high;
+        static void SetLowShelf(protocodus::dsp::filters::Biquad& s, double hz, double gainDb, double rate);
+        static void SetPeak(protocodus::dsp::filters::Biquad& s, double hz, double q, double gainDb, double rate);
         void Set(const Voicing& v, double rate);
-        void Clear() { low.z1 = low.z2 = mid.z1 = mid.z2 = high.z1 = high.z2 = 0.0; }
+        void Clear() { low.Clear(); mid.Clear(); high.Clear(); }
         void FlushTiny();
         double Process(double x) { return high.Process(mid.Process(low.Process(x))); }
     };

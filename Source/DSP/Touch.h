@@ -1,8 +1,7 @@
 #pragma once
 
 #include "DspMath.h"
-
-#include <cmath>
+#include "ProtocodusDSP/Math/FastMath.h"
 
 namespace respira {
 
@@ -49,9 +48,9 @@ struct Touch {
 
     void Prepare(double rate) {
         phaseStep = kControlRate / rate;
-        release = std::exp(-1.0 / (0.2 * kControlRate));
-        glide = 1.0 - std::exp(-1.0 / (0.04 * kControlRate));
-        sustainGlide = 1.0 - std::exp(-1.0 / (0.08 * kControlRate));
+        release = protocodus::dsp::math::Exp(-1.0 / (0.2 * kControlRate));
+        glide = 1.0 - protocodus::dsp::math::Exp(-1.0 / (0.04 * kControlRate));
+        sustainGlide = 1.0 - protocodus::dsp::math::Exp(-1.0 / (0.08 * kControlRate));
     }
     void ClearGesture() {
         gesture = sustain = sustainTarget = 0.0;

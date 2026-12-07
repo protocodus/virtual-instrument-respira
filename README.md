@@ -35,6 +35,10 @@ fitted to a target pressure each (`Tools/fit_bellows.py`).
 
 ## Version history
 
+### 0.10.2 — 2026-12-07 — shared ProtocodusDSP filters, room and decimator
+
+The decimator, hall reverb, control curves, compartment and voicing biquads, key-bed resonators, `Life` tremor/variance, and per-sample `FastMath` elementary calls now come from the pinned ProtocodusDSP (`v0.24.0`) library, with O(1) room reset and denormal flushing in the filter sections. The acoustic laws and voicing are unchanged; renders differ only by floating-point rounding and fast-math precision against 0.10.1.
+
 ### 0.10.1 — 2026-12-01 — turbulence that never repeats
 
 The reeds' gap turbulence and the air valve's hiss draw from the shared Protocodus DSP library's SplitMix64 generator. They drew from a 32-bit LCG through its low 24 bits, which repeat every 2^24 draws: about 19 s into a three-note chord on a three-reed register, the breath noise started over exactly, and its lowest bits cycled within a few draws. The draws keep their order, range and level, so the breath sounds as before but is a different random sequence: renders differ sample for sample from 0.10.0. The engine's duct sections use the library's two-lane vectors, bit for bit as before.

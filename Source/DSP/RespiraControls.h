@@ -6,9 +6,9 @@
 // positions; the engine takes physical values (SetControls).
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/ControlCurve.h"
 
 #include <array>
-#include <cmath>
 
 namespace respira {
 
@@ -103,45 +103,36 @@ inline constexpr std::array<ControlInfo, kControlCount> kControlInfo { {
     { "type", "Type", 0.0, 3.0, 0.0, 4, Curve::kStepped, "" },
 } };
 
+inline constexpr protocodus::dsp::control::ControlCurve ToControlCurve(Curve curve) noexcept {
+    switch (curve) {
+    case Curve::kLog: return protocodus::dsp::control::ControlCurve::Log;
+    case Curve::kStepped: return protocodus::dsp::control::ControlCurve::Stepped;
+    case Curve::kSigmoid: return protocodus::dsp::control::ControlCurve::Sigmoid;
+    case Curve::kLinear:
+    default: return protocodus::dsp::control::ControlCurve::Linear;
+    }
+}
+
 // Cubic rational S-curve, with exact dry, midpoint and full-wet endpoints.
 // Its denominator is at least 1/4 on [0, 1]. This is a control taper, not an
 // audio transfer function; neither it nor its inverse runs per sample.
 inline double Sigmoid(double n) {
-    const double a = n * n * n, b = (1.0 - n) * (1.0 - n) * (1.0 - n);
-    return a / (a + b);
+    return protocodus::dsp::control::Sigmoid(n);
 }
 
 inline double InverseSigmoid(double value) {
-    if (value <= 0.0) return 0.0;
-    if (value >= 1.0) return 1.0;
-    double low = 0.0, high = 1.0;
-    for (int i = 0; i < 52; ++i) {
-        const double mid = 0.5 * (low + high);
-        if (Sigmoid(mid) < value) low = mid;
-        else high = mid;
-    }
-    return 0.5 * (low + high);
+    return protocodus::dsp::control::InverseSigmoid(value);
 }
 
 // Physical value of control `index` at normalised position n (clamped to 0..1).
 inline double FromNormalized(int index, double n) {
     const ControlInfo& c = kControlInfo[static_cast<std::size_t>(index)];
-    n = n == n ? Clamp(n, 0.0, 1.0) : 0.0;
-    switch (c.curve) {
-    case Curve::kStepped: return std::floor(n * (c.steps - 1) + 0.5);
-    case Curve::kLog: return c.min * std::pow(c.max / c.min, n);
-    case Curve::kSigmoid: return c.min + (c.max - c.min) * Sigmoid(n);
-    case Curve::kLinear: break;
-    }
-    return c.min + (c.max - c.min) * n;
+    return protocodus::dsp::control::FromNormalized(ToControlCurve(c.curve), c.min, c.max, c.steps, n);
 }
 
 inline double ToNormalized(int index, double value) {
     const ControlInfo& c = kControlInfo[static_cast<std::size_t>(index)];
-    value = value == value ? Clamp(value, c.min, c.max) : c.initial;
-    if (c.curve == Curve::kLog) return std::log(value / c.min) / std::log(c.max / c.min);
-    if (c.curve == Curve::kSigmoid) return InverseSigmoid((value - c.min) / (c.max - c.min));
-    return (value - c.min) / (c.max - c.min);
+    return protocodus::dsp::control::ToNormalized(ToControlCurve(c.curve), c.min, c.max, c.steps, value, c.initial);
 }
 
 // Physical values of every control, in Control order.

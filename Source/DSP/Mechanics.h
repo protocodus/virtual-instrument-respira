@@ -9,9 +9,10 @@
 // so a faster key lands harder, shorter and brighter.
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Filters/Biquad.h"
+#include "ProtocodusDSP/Math/FastMath.h"
 
 #include <array>
-#include <cmath>
 #include <cstdint>
 
 namespace respira {
@@ -80,50 +81,32 @@ inline constexpr double kForceToFlow = 3.14159265358979 * 0.01 * 0.01 * 0.1 / (k
 // (~2.4 kHz). The knocks ring the panel they land on instead (KeyBed).
 struct BodyHighPass {
     static constexpr double kHz = 210.0;
-    struct Mode {
-        double b0 = 0.0, a1 = 0.0, a2 = 0.0, z1 = 0.0, z2 = 0.0;
-        void Set(double hz, double q, double gain, double rate) {
-            const double k = std::tan(3.14159265358979 * hz / rate);
-            const double norm = 1.0 / (1.0 + k / q + k * k);
-            b0 = gain * (k / q) * norm;
-            a1 = 2.0 * (k * k - 1.0) * norm;
-            a2 = (1.0 - k / q + k * k) * norm;
-        }
-        void Clear() { z1 = z2 = 0.0; }
-        bool Tiny() const { return Abs(z1) < 1.0e-30 && Abs(z2) < 1.0e-30; }
-        double Process(double x) {
-            const double y = b0 * x + z1;
-            z1 = -a1 * y + z2;
-            z2 = -b0 * x - a2 * y;
-            return y;
-        }
-    };
-    double b0 = 1.0, a1 = 0.0, a2 = 0.0, z1 = 0.0, z2 = 0.0;
-    Mode wood, metal;
+    static bool Tiny(const protocodus::dsp::filters::Biquad& f) {
+        return Abs(f.z1) < 1.0e-30 && Abs(f.z2) < 1.0e-30;
+    }
+    protocodus::dsp::filters::Biquad hp, wood, metal;
     // The bass mechanism sits in the deeper enclosed wooden bass casing with
     // heavy steel Stradella pistons and clevises (~640 Hz and ~1.85 kHz),
     // whereas the treble keybed and aluminum grille rods ring higher (~850 Hz
     // and ~2.4 kHz).
     void Set(double rate, bool bassSide = false) {
-        const double k = std::tan(3.14159265358979 * kHz / rate), norm = 1.0 / (1.0 + 1.4142135623730951 * k + k * k);
-        b0 = norm;
-        a1 = 2.0 * (k * k - 1.0) * norm;
-        a2 = (1.0 - 1.4142135623730951 * k + k * k) * norm;
-        wood.Set(bassSide ? 640.0 : 850.0, bassSide ? 4.0 : 4.5, bassSide ? 0.38 : 0.35, rate);
-        metal.Set(bassSide ? 1850.0 : 2400.0, bassSide ? 5.0 : 5.5, bassSide ? 0.35 : 0.40, rate);
+        hp.SetCoefficients(protocodus::dsp::filters::Design(
+            protocodus::dsp::filters::Shape::HighPass, kHz, 0.70710678118654752440, 0.0, rate));
+        wood.SetCoefficients(protocodus::dsp::filters::DesignResonator(
+            bassSide ? 640.0 : 850.0, bassSide ? 4.0 : 4.5, bassSide ? 0.38 : 0.35, rate));
+        metal.SetCoefficients(protocodus::dsp::filters::DesignResonator(
+            bassSide ? 1850.0 : 2400.0, bassSide ? 5.0 : 5.5, bassSide ? 0.35 : 0.40, rate));
     }
     void Clear() {
-        z1 = z2 = 0.0;
+        hp.Clear();
         wood.Clear();
         metal.Clear();
     }
     void FlushTiny() {
-        if (Abs(z1) < 1.0e-30 && Abs(z2) < 1.0e-30 && wood.Tiny() && metal.Tiny()) Clear();
+        if (Tiny(hp) && Tiny(wood) && Tiny(metal)) Clear();
     }
-    double Process(double x) {   // b1 = -2 b0, b2 = b0
-        const double y = b0 * x + z1;
-        z1 = -2.0 * b0 * x - a1 * y + z2;
-        z2 = b0 * x - a2 * y;
+    double Process(double x) {
+        const double y = hp.Process(x);
         return y + wood.Process(y) + metal.Process(y);
     }
 };
@@ -219,7 +202,7 @@ inline constexpr double kKeyBedTrebleLevel = 3.128, kKeyBedBassLevel = 4.153;
 
 struct KeyBed {
     static constexpr double kTop = 4000.0, kQ = 25.0;
-    BodyHighPass::Mode modes[kKeyBedModes];
+    protocodus::dsp::filters::Biquad modes[kKeyBedModes];
     double hz[kKeyBedModes] {};
     int count = 0;
     double level = 1.0, rate = 48000.0, panelLength = 0.42;
@@ -232,7 +215,7 @@ struct KeyBed {
         panelLength = length;
         const double h = 0.004;
         const double stiffness = 8.0e9 * h * h * h / (12.0 * (1.0 - 0.3 * 0.3));
-        const double c = 1.5707963267948966 * std::sqrt(stiffness / (650.0 * h));
+        const double c = 1.5707963267948966 * Sqrt(stiffness / (650.0 * h));
         const double across = BodyHighPass::kHz / c - 1.0 / (length * length);   // (1/b)^2
         const int prevCount = count;
         count = 0;
@@ -242,11 +225,8 @@ struct KeyBed {
             hz[count++] = f;
         }
         for (int m = 0; m < count; ++m) {
-            const double z1 = keepState && m < prevCount ? modes[m].z1 : 0.0;
-            const double z2 = keepState && m < prevCount ? modes[m].z2 : 0.0;
-            modes[m].Set(hz[m], kQ, 1.0, rate);
-            modes[m].z1 = z1;
-            modes[m].z2 = z2;
+            if (!keepState || m >= prevCount) modes[m].Clear();
+            modes[m].SetCoefficients(protocodus::dsp::filters::DesignResonator(hz[m], kQ, 1.0, rate));
         }
         for (int m = count; m < kKeyBedModes; ++m) modes[m].Clear();
         if (!keepState) Clear();
@@ -263,8 +243,10 @@ struct KeyBed {
     // A part landing at `place` (0..1 along the panel) drives mode m by
     // sin((m + 1) pi place), by the sines' recurrence.
     static void Couple(double place, double* coupling) {
-        const double angle = 3.14159265358979 * place, twice = 2.0 * std::cos(angle);
-        double before = 0.0, now = std::sin(angle);
+        const double angle = 3.14159265358979 * place;
+        double before = 0.0, now = 0.0, cosAngle = 1.0;
+        protocodus::dsp::math::SinCos(angle, now, cosAngle);
+        const double twice = 2.0 * cosAngle;
         for (int m = 0; m < kKeyBedModes; ++m) {
             coupling[m] = now;
             const double next = twice * now - before;
@@ -279,11 +261,9 @@ struct KeyBed {
         if (spread <= 0.0) return;
         for (int m = 0; m < count; ++m) {
             luck = luck * 1664525u + 1013904223u;
-            const double z1 = modes[m].z1, z2 = modes[m].z2;
             const double moved = hz[m] * (1.0 + spread * ((luck >> 8) / double(1u << 24) * 2.0 - 1.0));
-            modes[m].Set(Clamp(moved, BodyHighPass::kHz, kTop), kQ, 1.0, rate);
-            modes[m].z1 = z1;
-            modes[m].z2 = z2;
+            modes[m].SetCoefficients(protocodus::dsp::filters::DesignResonator(
+                Clamp(moved, BodyHighPass::kHz, kTop), kQ, 1.0, rate));
         }
     }
     void Clear() {
@@ -299,7 +279,7 @@ struct KeyBed {
         if (quiet) return;
         quiet = true;
         for (int m = 0; m < count; ++m) {
-            if (modes[m].Tiny()) modes[m].Clear();
+            if (BodyHighPass::Tiny(modes[m])) modes[m].Clear();
             else quiet = false;
         }
     }
@@ -362,7 +342,7 @@ struct FlapLanding {
 // At a turn whose drop reverses at `rate` Pa/s, from a lift of `lift` m.
 inline FlapLanding FlapTurn(double rate, double lift = kFlapLift) {
     rate = Max(rate, 1.0);
-    const double t = std::cbrt(6.0 * kFlapDensity * lift / rate);
+    const double t = protocodus::dsp::math::Cbrt(6.0 * kFlapDensity * lift / rate);
     return { t, rate * t * t / (2.0 * kFlapDensity) };
 }
 inline double FlapTurnSpeed(double rate) { return FlapTurn(rate).speed; }
@@ -582,7 +562,7 @@ struct Rustle {
     double drawScale = 1.7320508075688772;
     BodyHighPass body;
     void Set(double rate) {
-        lowCoeff = 1.0 - std::exp(-2.0 * 3.14159265358979 * 2000.0 / rate);
+        lowCoeff = 1.0 - protocodus::dsp::math::Exp(-2.0 * 3.14159265358979 * 2000.0 / rate);
         // The force noise was voiced at 48 kHz. Preserve its power per Hz:
         // fixed-variance draws otherwise lose 3 dB at each rate doubling
         // through these fixed-Hz filters. Fold the rate scaling into the
