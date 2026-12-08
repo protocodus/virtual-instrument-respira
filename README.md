@@ -35,6 +35,10 @@ fitted to a target pressure each (`Tools/fit_bellows.py`).
 
 ## Version history
 
+### 0.10.4 — 2026-12-08 — shared SplitMix64 mechanism draws and pitch-bend settling
+
+The key/switch stroke scatter, key-bed scatter and bellows folds rustle 32-bit LCG streams now draw from `ProtocodusDSP`'s SplitMix64 `Random` generator (`ProtocodusDSP v0.26.0`), keeping their ranges and distributions while replacing their random sequences, so renders with those mechanisms differ sample for sample from 0.10.3 (`Player::luck` and `Life::seed` keep their 32-bit LCG sequences for Auto's steady-pressure and `ParameterReach` contracts). `Life` and pitch-bend glides now use `SettlingGlide` (`ProtocodusDSP v0.26.0`) so pitch bend settles to its exact target without stalling short.
+
 ### 0.10.3 — 2026-12-07 — cubic B-spline near-field delay
 
 The near-field reflections now read their moving delay lines with cubic B-spline interpolation (`ProtocodusDSP v0.25.0`), slightly darkening the reflected field (renders differ from 0.10.2 by −56 dB or less; the top octave is at most 0.04 dB quieter, with 0–2 kHz unchanged).

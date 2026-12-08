@@ -11,6 +11,7 @@
 #include "DspMath.h"
 #include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Math/FastMath.h"
+#include "ProtocodusDSP/Math/Random.h"
 
 #include <array>
 #include <cstdint>
@@ -208,7 +209,7 @@ struct KeyBed {
     double level = 1.0, rate = 48000.0, panelLength = 0.42;
     // Each panel draws its own landings' scatter, so what lands on one never
     // changes how the other rings.
-    std::uint32_t luck = 1u;
+    protocodus::dsp::math::Random luck { 1 };
     bool quiet = true;   // every mode at rest: nothing to step until a part lands
 
     void UpdateModes(double length, bool keepState) {
@@ -234,7 +235,7 @@ struct KeyBed {
     void Set(double hostRate, bool bassSide, double length = 0.0) {
         rate = hostRate;
         level = bassSide ? kKeyBedBassLevel : kKeyBedTrebleLevel;
-        luck = bassSide ? 2u : 1u;
+        luck = protocodus::dsp::math::Random(bassSide ? 2u : 1u);
         UpdateModes(length > 0.0 ? length : (bassSide ? 0.30 : 0.42), false);
     }
     void SetLength(double length) {
@@ -260,8 +261,7 @@ struct KeyBed {
     void Scatter(double spread) {
         if (spread <= 0.0) return;
         for (int m = 0; m < count; ++m) {
-            luck = luck * 1664525u + 1013904223u;
-            const double moved = hz[m] * (1.0 + spread * ((luck >> 8) / double(1u << 24) * 2.0 - 1.0));
+            const double moved = hz[m] * (1.0 + spread * luck.Bipolar());
             modes[m].SetCoefficients(protocodus::dsp::filters::DesignResonator(
                 Clamp(moved, BodyHighPass::kHz, kTop), kQ, 1.0, rate));
         }
@@ -557,7 +557,7 @@ inline double BellowsEndSpeed(double litres, double handVelocity, double section
     return litres * handVelocity / section;
 }
 struct Rustle {
-    std::uint32_t seed = 0x2545F491u;
+    protocodus::dsp::math::Random rng { 0x2545F491u };
     double low = 0.0, lowCoeff = 0.0;
     double drawScale = 1.7320508075688772;
     BodyHighPass body;
@@ -581,8 +581,7 @@ struct Rustle {
             Clear();
             return 0.0;
         }
-        seed = seed * 1664525u + 1013904223u;
-        const double draw = drawScale * ((seed >> 8) / double(1u << 24) * 2.0 - 1.0);
+        const double draw = drawScale * rng.Bipolar();
         low += lowCoeff * (body.Process(draw * sliding) - low);
         return low;
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Math/FastMath.h"
 
@@ -87,12 +88,10 @@ struct Life {
         phase += phaseStep;
         if (phase < 1.0) return false;
         phase -= 1.0;
-        amount += glide * (target - amount);
-        if (Abs(amount - target) < 1.0e-9) amount = target;
-        active += glide * ((moving ? 1.0 : 0.0) - active);
+        amount = protocodus::dsp::control::SettlingGlide(amount, target, glide, 1.0e-9);
         // Stopped, it falls towards zero for ever and would reach the
         // subnormal numbers 28 s on, for the microphones' geometry to square.
-        if (!moving && active < 1.0e-30) active = 0.0;
+        active = protocodus::dsp::control::SettlingGlide(active, moving ? 1.0 : 0.0, glide, moving ? 0.0 : 1.0e-30);
         const double effortDraw = Draw();
         effort = Clamp(effortDrift.Tick(effortDraw) + kTremorShare * effortTremor.Tick(effortDraw), -1.5, 1.5) * active;
         side = sideDrift.Tick(Draw()) * active;

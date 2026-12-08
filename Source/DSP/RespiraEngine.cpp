@@ -1,5 +1,6 @@
 #include "RespiraEngine.h"
 
+#include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Math/FastMath.h"
 #include "ReedTuning.h"
 
@@ -513,7 +514,7 @@ void Engine::Reset() {
     knocks.fill(Knock {});
     slaps.fill(Knock {});
     knocksUsed = slapsUsed = 0;
-    strokeLuck = 1u;
+    strokeLuck = protocodus::dsp::math::Random(1);
     airHeld = false;
     airStroke = 1.0;
     // A quarter of the panels in each wall, two long and two short; each
@@ -877,8 +878,7 @@ void Engine::MoveKey(int source) {
 // this one's velocity against the one asked for, uniform with that SD,
 // scaled by Life as the reeds' imperfections are.
 double Engine::Stroke() {
-    strokeLuck = strokeLuck * 1664525u + 1013904223u;
-    return 1.0 + kStrokeScatter * ImperfectionScale(controls[kLife]) * 1.7320508075688772 * Unit(strokeLuck >> 8);
+    return 1.0 + kStrokeScatter * ImperfectionScale(controls[kLife]) * 1.7320508075688772 * strokeLuck.Bipolar();
 }
 
 // A part landing on its stop. A finger's stroke (or the spring's return it
@@ -1326,7 +1326,7 @@ void Engine::Render(float* left, float* right, int frames) {
                 StartKnock(kBassPallet, slack, 1.0, true, false, kStrapPlace);
             }
         }
-        bend2 += bendSmoothing * (bend2Target - bend2);
+        bend2 = protocodus::dsp::control::SettlingGlide(bend2, bend2Target, bendSmoothing);
 
         // Below about 1 m/s the gap flow is laminar (ReedModel.h, kLaminar),
         // which also keeps the eddies' rate finite as the bellows pressure

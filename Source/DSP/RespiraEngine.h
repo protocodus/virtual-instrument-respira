@@ -316,7 +316,7 @@ private:
     std::array<Knock, 32> knocks {};
     std::array<Knock, 64> slaps {};   // the check valves'
     int knocksUsed = 0, slapsUsed = 0;   // one past the last active knock and slap: no later one need be visited
-    std::uint32_t strokeLuck = 1u;   // each stroke's scatter (kStrokeScatter)
+    protocodus::dsp::math::Random strokeLuck { 1 };   // each stroke's scatter (kStrokeScatter)
     bool airHeld = false;      // the air button as last pressed or let go
     double airStroke = 1.0;    // that press's or release's speed (Stroke)
 
