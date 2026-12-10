@@ -337,7 +337,7 @@ inline ChamberSpec MakeChamber(const ReedSpec& r, double f0, bool bassBox, doubl
     // f_H >= minResonance. The duct's first resonance sits 10-15 % above it.
     for (int i = 0; i < 40 && kRhoC2 / (inertance() * L * width * depth) < w * w; ++i) depth *= 0.9;
     const double area = width * depth;
-    const int n = static_cast<int>(Clamp(protocodus::dsp::math::Floor(L / Max(kSectionLength, 500.0 / stepRate)), 1.0, kMaxSections));
+    const int n = static_cast<int>(Clamp(protocodus::dsp::math::Floor(L / Max(kSectionLength, 500.0 / stepRate)), 1.0, static_cast<double>(kMaxSections)));
     const double dx = L / n;
     c.sections = n;
     c.sectionStiffness = kRhoC2 / (area * dx);

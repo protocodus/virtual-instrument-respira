@@ -11,9 +11,12 @@
 
 namespace respira {
 
-inline double Sqrt(double x) { return protocodus::dsp::math::Sqrt(x); }
-inline double Abs(double x) { return protocodus::dsp::math::Abs(x); }
-inline float Abs(float x) { return protocodus::dsp::math::Abs(x); }
+using protocodus::dsp::math::Abs;
+using protocodus::dsp::math::Clamp;
+using protocodus::dsp::math::Max;
+using protocodus::dsp::math::Min;
+using protocodus::dsp::math::Sqrt;
+using protocodus::dsp::filters::CascadeVariance;
 
 // The index of a word's lowest set bit (the word is not zero).
 #if defined(__GNUC__) || defined(__clang__)
@@ -25,13 +28,5 @@ inline int LowestBit(std::uint64_t bits) {
     return i;
 }
 #endif
-
-inline double Min(double a, double b) { return protocodus::dsp::math::Min(a, b); }
-inline double Max(double a, double b) { return protocodus::dsp::math::Max(a, b); }
-inline double Clamp(double x, double low, double high) { return protocodus::dsp::math::Clamp(x, low, high); }
-
-// The variance two cascaded one-pole low-passes, y += c (x - y), leave of
-// unit-variance white noise: c^4 (1 + r^2) / (1 - r^2)^3, r = 1 - c.
-inline double CascadeVariance(double c) { return protocodus::dsp::filters::CascadeVariance(c); }
 
 } // namespace respira
