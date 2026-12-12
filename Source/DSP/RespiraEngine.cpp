@@ -2,6 +2,7 @@
 
 #include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Math/FastMath.h"
+#include "ProtocodusDSP/Math/RandomBits.h"
 #include "ReedTuning.h"
 
 namespace respira {
@@ -807,7 +808,7 @@ void Engine::StepPlayer(double dt) {
         player.ready = true;
         NewStroke();
     }
-    player.luck = player.luck * 1664525u + 1013904223u;
+    player.luck = protocodus::dsp::math::Lcg32(player.luck);
     player.wanderA += wanderStep * (1.7320508075688772 * Unit(player.luck) - player.wanderA);
     player.wanderB += wanderStep * (player.wanderA - player.wanderB);
     // The player feels the air the reeds take and gives it, and expects it at
@@ -850,7 +851,7 @@ void Engine::StepPlayer(double dt) {
 
 // A stroke's own level, uniform with kHandStroke's standard deviation.
 void Engine::NewStroke() {
-    player.luck = player.luck * 1664525u + 1013904223u;
+    player.luck = protocodus::dsp::math::Lcg32(player.luck);
     player.level = 1.7320508075688772 * kHandStroke * Unit(player.luck);
 }
 

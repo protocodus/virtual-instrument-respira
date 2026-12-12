@@ -4,6 +4,7 @@
 #include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Math/FastMath.h"
+#include "ProtocodusDSP/Math/RandomBits.h"
 
 #include <cstdint>
 
@@ -78,7 +79,7 @@ struct Life {
         effortDrift.Clear(); effortTremor.Clear(); sideDrift.Clear(); depthDrift.Clear();
     }
     double Draw() {
-        seed = seed * 1664525u + 1013904223u;
+        seed = protocodus::dsp::math::Lcg32(seed);
         return 1.7320508075688772 * (2.0 * (seed >> 8) / double(1u << 24) - 1.0);
     }
     // Return true only when microphone targets need updating. The counter is
