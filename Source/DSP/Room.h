@@ -84,7 +84,8 @@ public:
     void FlushTiny() { room_.FlushTiny(); }
 
 private:
-    protocodus::dsp::reverbs::DiffuseRoom room_;
+    // Keep the original drift oscillator's multiply-add order in both lanes.
+    protocodus::dsp::reverbs::DiffuseRoomSized<1, protocodus::dsp::oscillators::RotationOrder::Scalar> room_;
     double width_ = 0.6;
 };
 
