@@ -1,6 +1,7 @@
 #include "RespiraEngine.h"
 
 #include "ProtocodusDSP/Control/Smoother.h"
+#include "ProtocodusDSP/Filters/OrificeFlow.h"
 #include "ProtocodusDSP/Math/FastMath.h"
 #include "ProtocodusDSP/Math/RandomBits.h"
 #include "ReedTuning.h"
@@ -1293,10 +1294,10 @@ void Engine::Render(float* left, float* right, int frames) {
         double vented = 0.0, hiss = 0.0;
         if (valve > 0.0) {
             const double area = kAirValveArea * valve, p = Abs(pressure);
-            const double a = 0.5 * kRho / (kCd * kCd * area * area), b = kLaminar / area;
+            const double a = OrificeFlow::Resistance(area, kRho, kCd), b = kLaminar / area;
             // Never more than empties the bellows in one step, which only
             // matters at very low host rates.
-            const double q = Min(2.0 * p / (b + Sqrt(b * b + 4.0 * a * p)), p / (dt * bellowsStiffness));
+            const double q = Min(OrificeFlow::Magnitude(p, a, b), p / (dt * bellowsStiffness));
             vented = pressure >= 0.0 ? q : -q;
             // Two one-pole stages at the eddies' rate shape white noise, scaled
             // back to unit variance.
