@@ -1,6 +1,8 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/Smoother.h"
+#include "ProtocodusDSP/Microphones/ProximityMotion.h"
 
 namespace respira {
 
@@ -22,12 +24,21 @@ namespace respira {
 // Real capsule construction and an accordion's distributed radiation are
 // not identified here. Only the existing two point sources' movement is
 // considered; the reference response and movement excursions stay fixed.
+//
+// Reuses ProximityMotion's sound speed and front-hemisphere CardioidPole, while
+// retaining Respira's signed Pole for rear-hemisphere excursions (cos(theta) < 0
+// when the bass side crosses 90 deg at max Width, where ProximityMotion::Pole
+// clamps to 0) and the glided TPT correction-only decomposition delta / (s + a0)
+// so Life=0 adds exact zero and Width/Life transitions never click.
 struct MicrophoneMotion {
-    static constexpr double kSoundSpeed = 343.0;
+    using SharedProximity = protocodus::dsp::microphones::ProximityMotion;
+    static constexpr double kSoundSpeed = SharedProximity::kDefaultSoundSpeed;
     double reference = 0.0, step = 0.0;
     double delta = 0.0, target = 0.0, integral = 0.0;
 
     static double Pole(double distance, double incidenceCosine) {
+        if (incidenceCosine > 0.0 && distance >= SharedProximity::kMinDistanceMetres)
+            return SharedProximity::CardioidPole(distance, incidenceCosine, kSoundSpeed);
         return kSoundSpeed * incidenceCosine / (distance * (1.0 + incidenceCosine));
     }
     // Both reference sources remain in the front hemisphere at every Width,
@@ -49,10 +60,9 @@ struct MicrophoneMotion {
     // Width changes. Return only the correction to the direct sound:
     // Life=0 adds exactly zero, and Room never receives this near-field term.
     double Correction(double input, double glide) {
-        delta += glide * (target - delta);
         // Turning Life off must settle to the exact reference, even while
         // reeds keep sounding. Otherwise this glide eventually denormalizes.
-        if (target == 0.0 && Abs(delta) < 1.0e-20) delta = 0.0;
+        delta = protocodus::dsp::control::SettlingGlide(delta, target, glide, target == 0.0 ? 1.0e-20 : 0.0);
         const double v = (input - reference * integral) * step;
         const double low = integral + v;
         integral = low + v;

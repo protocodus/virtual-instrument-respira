@@ -1,7 +1,9 @@
 #include "RespiraEngine.h"
 
 #include "ProtocodusDSP/Control/Smoother.h"
+#include "ProtocodusDSP/Filters/OrificeFlow.h"
 #include "ProtocodusDSP/Math/FastMath.h"
+#include "ProtocodusDSP/Math/RandomBits.h"
 #include "ReedTuning.h"
 
 namespace respira {
@@ -464,8 +466,6 @@ void Engine::Prepare(double sampleRate) {
     // 96 kHz session's meter then smoothed over 5 ms and shook twice as much.
     airSmoothing = 0.002 * 48000.0 / rate;
     bendSmoothing = 1.0 - protocodus::dsp::math::Exp(-1.0 / (0.005 * rate));
-    wanderStep = 1.0 - protocodus::dsp::math::Exp(-6.283185307179586 * kHandWanderHz / rate);
-    wanderScale = kHandWander / Sqrt(CascadeVariance(wanderStep));
     life.Prepare(rate);
     touch.Prepare(rate);
     output.Prepare(rate, kBellowsGuard, protocodus::kTruePeakLimiter);
@@ -478,6 +478,7 @@ void Engine::Reset() {
     for (auto& c : cells) c = Cell {};
     hand = Hand {};
     player = Player {};
+    player.wander.Prepare(kHandWanderHz, rate);
     life.Reset();
     touch.Reset();
     heldCells = 0;
@@ -744,7 +745,7 @@ void Engine::SetHand(double position) {
 }
 
 double Engine::PlayerEffort() const {
-    double effort = 1.0 + player.level + wanderScale * player.wanderB;
+    double effort = 1.0 + player.level + kHandWander * player.wanderValue;
     if (life.amount != 0.0)
         effort = Clamp(effort + 0.22 * life.amount * life.effort, 0.65, 1.45);
     if (touch.amount != 0.0)
@@ -807,9 +808,8 @@ void Engine::StepPlayer(double dt) {
         player.ready = true;
         NewStroke();
     }
-    player.luck = player.luck * 1664525u + 1013904223u;
-    player.wanderA += wanderStep * (1.7320508075688772 * Unit(player.luck) - player.wanderA);
-    player.wanderB += wanderStep * (player.wanderA - player.wanderB);
+    player.luck = protocodus::dsp::math::Lcg32(player.luck);
+    player.wanderValue = player.wander.Process(1.7320508075688772 * Unit(player.luck), 0.0);
     // The player feels the air the reeds take and gives it, and expects it at
     // the rate the arm can follow, which also keeps the reeds' own ripple out
     // of what they expect.
@@ -850,7 +850,7 @@ void Engine::StepPlayer(double dt) {
 
 // A stroke's own level, uniform with kHandStroke's standard deviation.
 void Engine::NewStroke() {
-    player.luck = player.luck * 1664525u + 1013904223u;
+    player.luck = protocodus::dsp::math::Lcg32(player.luck);
     player.level = 1.7320508075688772 * kHandStroke * Unit(player.luck);
 }
 
@@ -1292,10 +1292,11 @@ void Engine::Render(float* left, float* right, int frames) {
         double vented = 0.0, hiss = 0.0;
         if (valve > 0.0) {
             const double area = kAirValveArea * valve, p = Abs(pressure);
-            const double a = 0.5 * kRho / (kCd * kCd * area * area), b = kLaminar / area;
+            const double a = protocodus::dsp::filters::OrificeFlow::Resistance(area, kRho, kCd);
+            const double b = kLaminar / area;
             // Never more than empties the bellows in one step, which only
             // matters at very low host rates.
-            const double q = Min(2.0 * p / (b + Sqrt(b * b + 4.0 * a * p)), p / (dt * bellowsStiffness));
+            const double q = Min(protocodus::dsp::filters::OrificeFlow::Magnitude(p, a, b), p / (dt * bellowsStiffness));
             vented = pressure >= 0.0 ? q : -q;
             // Two one-pole stages at the eddies' rate shape white noise, scaled
             // back to unit variance.
@@ -1558,8 +1559,7 @@ void Engine::Render(float* left, float* right, int frames) {
         double l = gain * ((treble + grille[1] * trebleGain) * treblePanL + (mechanicsGain * foldsOut + bellowsAir) * foldsPanL + bass * bassPanL);
         double r = gain * ((treble + grille[2] * trebleGain) * treblePanR + (mechanicsGain * foldsOut + bellowsAir) * foldsPanR + bass * bassPanR);
         if (roomGain != 0.0 || roomGainTarget != 0.0) {
-            roomGain += glide * (roomGainTarget - roomGain);
-            if (Abs(roomGain - roomGainTarget) < 1.0e-6) roomGain = roomGainTarget;
+            roomGain = protocodus::dsp::control::SettlingGlide(roomGain, roomGainTarget, static_cast<double>(glide), 1.0e-6);
             double roomL, roomR;
             room.Process(l, r, roomL, roomR);
             l += roomGain * roomL;

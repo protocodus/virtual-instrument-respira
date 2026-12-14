@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/Smoother.h"
 #include "ProtocodusDSP/Math/FastMath.h"
 
 namespace respira {
@@ -65,15 +66,13 @@ struct Touch {
         phase += phaseStep;
         if (phase < 1.0) return;
         phase -= 1.0;
-        amount += glide * (target - amount);
-        if (Abs(amount - target) < 1.0e-9) amount = target;
+        amount = protocodus::dsp::control::SettlingGlide(amount, target, glide, 1.0e-9);
         gesture *= release;
         if (Abs(gesture) < 1.0e-12) gesture = 0.0;
         if (catchTicks > 0) {
             --catchTicks;
         } else {
-            sustain += sustainGlide * (sustainTarget - sustain);
-            if (Abs(sustain - sustainTarget) < 1.0e-12) sustain = sustainTarget;
+            sustain = protocodus::dsp::control::SettlingGlide(sustain, sustainTarget, sustainGlide, 1.0e-12);
         }
         if (cluster > 0) --cluster;
         if (pending > 0) {

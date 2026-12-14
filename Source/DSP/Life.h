@@ -1,9 +1,10 @@
 #pragma once
 
 #include "DspMath.h"
+#include "ProtocodusDSP/Control/Drift.h"
 #include "ProtocodusDSP/Control/Smoother.h"
-#include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Math/FastMath.h"
+#include "ProtocodusDSP/Math/RandomBits.h"
 
 #include <cstdint>
 
@@ -28,36 +29,8 @@ struct Life {
     // driven by the same white draw as effortDrift, adds zero-DC micro-shiver
     // to the player's effort without shifting bar-level air consumption.
     static constexpr double kTremorShare = 0.12;
-    struct Drift {
-        double a = 0.0, b = 0.0, step = 0.0, scale = 0.0;
-        void Set(double hz) {
-            step = 1.0 - protocodus::dsp::math::Exp(-2.0 * 3.141592653589793 * hz / kControlRate);
-            scale = 1.0 / Sqrt(CascadeVariance(step));
-        }
-        double Tick(double draw) {
-            a += step * (draw - a);
-            b += step * (a - b);
-            return Clamp(b * scale, -1.5, 1.5);
-        }
-        void Clear() { a = b = 0.0; }
-    } effortDrift, sideDrift, depthDrift;
-    struct Tremor {
-        protocodus::dsp::filters::Biquad filter;
-        double scale = 0.0;
-        void Set(double hz, double q) {
-            filter.SetCoefficients(protocodus::dsp::filters::Design(
-                protocodus::dsp::filters::Shape::BandPass, hz, q, 0.0, kControlRate));
-            // The (1 - z^-2) zeros make the output x[n] - x[n-2] of the all-pole
-            // process, whose variance is 2 (r0 - r2) = 2 / (1 - a2) for unit
-            // white noise, so normalize by that. The all-pole variance alone
-            // left the tremor at 0.4 RMS, not 1.
-            scale = Sqrt((1.0 - filter.a2) * 0.5) / filter.b0;
-        }
-        double Tick(double draw) {
-            return Clamp(filter.Process(draw) * scale, -1.5, 1.5);
-        }
-        void Clear() { filter.Clear(); }
-    } effortTremor;
+    protocodus::dsp::control::UnitDrift2 effortDrift, sideDrift, depthDrift;
+    protocodus::dsp::control::PhysiologicalTremor effortTremor;
 
     std::uint32_t seed = 0x6c696665u;
     double phase = 0.0, phaseStep = 0.0, glide = 0.0;
@@ -67,18 +40,18 @@ struct Life {
     void Prepare(double rate) {
         phaseStep = kControlRate / rate;
         glide = 1.0 - protocodus::dsp::math::Exp(-1.0 / (0.04 * kControlRate));
-        effortDrift.Set(0.65);
-        effortTremor.Set(6.5, 3.5);
-        sideDrift.Set(0.27);
-        depthDrift.Set(0.37);
+        effortDrift.Prepare(0.65, kControlRate);
+        effortTremor.Prepare(6.5, 3.5, kControlRate);
+        sideDrift.Prepare(0.27, kControlRate);
+        depthDrift.Prepare(0.37, kControlRate);
     }
     void Reset() {
         seed = 0x6c696665u;
         phase = amount = active = effort = side = depth = 0.0;
-        effortDrift.Clear(); effortTremor.Clear(); sideDrift.Clear(); depthDrift.Clear();
+        effortDrift.Reset(); effortTremor.Reset(); sideDrift.Reset(); depthDrift.Reset();
     }
     double Draw() {
-        seed = seed * 1664525u + 1013904223u;
+        seed = protocodus::dsp::math::Lcg32(seed);
         return 1.7320508075688772 * (2.0 * (seed >> 8) / double(1u << 24) - 1.0);
     }
     // Return true only when microphone targets need updating. The counter is
@@ -93,9 +66,9 @@ struct Life {
         // subnormal numbers 28 s on, for the microphones' geometry to square.
         active = protocodus::dsp::control::SettlingGlide(active, moving ? 1.0 : 0.0, glide, moving ? 0.0 : 1.0e-30);
         const double effortDraw = Draw();
-        effort = Clamp(effortDrift.Tick(effortDraw) + kTremorShare * effortTremor.Tick(effortDraw), -1.5, 1.5) * active;
-        side = sideDrift.Tick(Draw()) * active;
-        depth = depthDrift.Tick(Draw()) * active;
+        effort = Clamp(effortDrift.Process(effortDraw) + kTremorShare * effortTremor.Process(effortDraw), -1.5, 1.5) * active;
+        side = sideDrift.Process(Draw()) * active;
+        depth = depthDrift.Process(Draw()) * active;
         return true;
     }
 };

@@ -48,6 +48,7 @@
 #include "Room.h"
 #include "ReedBank.h"
 #include "RespiraControls.h"
+#include "ProtocodusDSP/Control/Drift.h"
 #include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Math/Random.h"
@@ -205,7 +206,8 @@ private:
         // The person's unevenness (kHandWander, kHandStroke): their own
         // random draws, so the reeds' noise is the same whoever moves the bellows.
         std::uint32_t luck = 1u;
-        double wanderA = 0.0, wanderB = 0.0;   // the arm's wander, two one-poles
+        protocodus::dsp::control::UnitDrift2 wander {};   // the arm's wander, two one-poles
+        double wanderValue = 0.0;
         double level = 0.0;                    // this stroke's level, against the pressure wanted
     };
 
@@ -214,7 +216,6 @@ private:
     double PlayerEffort() const;
     double Extension() const;
     void UpdateMicrophones();
-    double wanderStep = 0.0, wanderScale = 0.0;
 
     enum Group : std::uint8_t { kTreble, kBassButtons, kChordButtons };
     static Group GroupOf(int channel, int key, bool split);

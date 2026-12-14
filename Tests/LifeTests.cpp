@@ -195,7 +195,7 @@ void TheTremorHasUnitRms() {
     Life life; life.Prepare(48000.0);
     double sum = 0.0;
     const int n = 200000;
-    for (int i = 0; i < n; ++i) { const double y = life.effortTremor.Tick(life.Draw()); sum += y * y; }
+    for (int i = 0; i < n; ++i) { const double y = life.effortTremor.Process(life.Draw()); sum += y * y; }
     const double rms = std::sqrt(sum / n);
     Require(rms > 0.85 && rms < 0.92, "the tremor is scaled to unit RMS");
 }
