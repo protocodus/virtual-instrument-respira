@@ -1292,11 +1292,10 @@ void Engine::Render(float* left, float* right, int frames) {
         double vented = 0.0, hiss = 0.0;
         if (valve > 0.0) {
             const double area = kAirValveArea * valve, p = Abs(pressure);
-            const double a = protocodus::dsp::filters::OrificeFlow::Resistance(area, kRho, kCd);
-            const double b = kLaminar / area;
+            const double a = OrificeFlow::Resistance(area, kRho, kCd), b = kLaminar / area;
             // Never more than empties the bellows in one step, which only
             // matters at very low host rates.
-            const double q = Min(protocodus::dsp::filters::OrificeFlow::Magnitude(p, a, b), p / (dt * bellowsStiffness));
+            const double q = Min(OrificeFlow::Magnitude(p, a, b), p / (dt * bellowsStiffness));
             vented = pressure >= 0.0 ? q : -q;
             // Two one-pole stages at the eddies' rate shape white noise, scaled
             // back to unit variance.

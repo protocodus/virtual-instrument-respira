@@ -29,6 +29,8 @@
 
 namespace respira {
 
+using protocodus::dsp::filters::OrificeFlow;
+
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRho = 1.2;          // air density, kg/m^3
 constexpr double kRhoC2 = 1.4118e5;   // rho * c^2, Pa (c = 343 m/s)
@@ -245,9 +247,9 @@ inline double StepReed(const ReedSpec& r, ReedState& s, double dp, double dt, do
     double flow = 0.0, drop = 0.0;
     if (c > 0.0) {   // else the valve holds the gap shut: the silent reed of the pair
         const double engaged = Clamp(s.x / r.plate, 0.0, 1.0);
-        const double a = protocodus::dsp::filters::OrificeFlow::Resistance(area, kRho, kCd);
+        const double a = OrificeFlow::Resistance(area, kRho, kCd);
         const double b = (kLaminar + r.slitLaminar * engaged * (r.clearArea / area)) / area + inertia;
-        flow = protocodus::dsp::filters::OrificeFlow::Magnitude(c, a, b);
+        flow = OrificeFlow::Magnitude(c, a, b);
         const double pulsedFlow = flow * (1.0 + r.vortexShare * flowNoise);
         drop = dp - inertia * (pulsedFlow - s.flow);
     }
@@ -385,9 +387,9 @@ struct CellState {
 // mass, over the closing opening, kept the flow going until the pallet shut
 // and cut it in one step: a click at every key release.
 struct Vent {
-    protocodus::dsp::filters::OrificeFlow orifice;
     double inertia = 0.0;
     double end = 0.0, endStep = 0.0;   // the outer end's load per step, and dt over its air mass
+    OrificeFlow port;
 };
 
 inline Vent MakeVent(const ChamberSpec& c, double open, double invDt) {
@@ -397,17 +399,16 @@ inline Vent MakeVent(const ChamberSpec& c, double open, double invDt) {
     v.inertia = (c.channelInertance + (c.palletInertance - c.endInertance) / open) * invDt;
     v.endStep = open / (c.endInertance * invDt);
     v.end = 1.0 / (v.endStep + area / (kRhoC2 / 343.0));
-    const double a = protocodus::dsp::filters::OrificeFlow::Resistance(area, kRho, kCd);
     const double b = kLaminar / area + c.padFilm / (open * open * open) + v.inertia + v.end;
-    v.orifice = protocodus::dsp::filters::OrificeFlow(a, b);
+    v.port = OrificeFlow(OrificeFlow::Resistance(area, kRho, kCd), b);
     return v;
 }
 
 // Flow through the pallet hole (positive out to the room), implicit like the gap.
 inline double StepVent(const Vent& v, double pressure, double flow, double& endFlow) {
-    if (!v.orifice.IsOpen()) return endFlow = 0.0;
+    if (!v.port.IsOpen()) return endFlow = 0.0;
     const double drive = pressure + v.inertia * flow + v.end * endFlow;
-    const double flowOut = v.orifice.Signed(drive);
+    const double flowOut = v.port.Signed(drive);
     endFlow += v.endStep * v.end * (flowOut - endFlow);
     return flowOut;
 }
