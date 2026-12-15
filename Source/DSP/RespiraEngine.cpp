@@ -1472,8 +1472,8 @@ void Engine::Render(float* left, float* right, int frames) {
         airFlow = drawn / oversample;
         airFlowSmoothed += airSmoothing * (airFlow - airFlowSmoothed);
 
-        mechanicsGain += smoothing * (mechanicsGainTarget - mechanicsGain);
-        grilleCoeff += smoothing * (grilleCoeffTarget - grilleCoeff);
+        mechanicsGain = protocodus::dsp::control::SettlingGlide(mechanicsGain, mechanicsGainTarget, smoothing);
+        grilleCoeff = protocodus::dsp::control::SettlingGlide(grilleCoeff, grilleCoeffTarget, smoothing);
         double valveTreble = 0.0, valveBass = 0.0;
         int used = 0;
         for (int n = 0; n < slapsUsed; ++n) {
@@ -1511,16 +1511,16 @@ void Engine::Render(float* left, float* right, int frames) {
             if (bodyVoicingRunning) side = bodyVoicing[n].Process(side);
             grille[n] += grilleCoeff * (side - grille[n]);
         }
-        gain += smoothing * (gainTarget - gain);
-        bassGain += smoothing * (bassGainTarget - bassGain);
-        trebleGain += smoothing * (trebleGainTarget - trebleGain);
+        gain = protocodus::dsp::control::SettlingGlide(gain, gainTarget, smoothing);
+        bassGain = protocodus::dsp::control::SettlingGlide(bassGain, bassGainTarget, smoothing);
+        trebleGain = protocodus::dsp::control::SettlingGlide(trebleGain, trebleGainTarget, smoothing);
         // Width glides like the other levels, so automating it never steps.
-        treblePanL += glide * (treblePanLTarget - treblePanL);
-        treblePanR += glide * (treblePanRTarget - treblePanR);
-        bassPanL += glide * (bassPanLTarget - bassPanL);
-        bassPanR += glide * (bassPanRTarget - bassPanR);
-        foldsPanL += glide * (foldsPanLTarget - foldsPanL);
-        foldsPanR += glide * (foldsPanRTarget - foldsPanR);
+        treblePanL = protocodus::dsp::control::SettlingGlide(treblePanL, treblePanLTarget, glide);
+        treblePanR = protocodus::dsp::control::SettlingGlide(treblePanR, treblePanRTarget, glide);
+        bassPanL = protocodus::dsp::control::SettlingGlide(bassPanL, bassPanLTarget, glide);
+        bassPanR = protocodus::dsp::control::SettlingGlide(bassPanR, bassPanRTarget, glide);
+        foldsPanL = protocodus::dsp::control::SettlingGlide(foldsPanL, foldsPanLTarget, glide);
+        foldsPanR = protocodus::dsp::control::SettlingGlide(foldsPanR, foldsPanRTarget, glide);
         double knockTreble[kKeyBedModes] {}, knockBass[kKeyBedModes] {};
         bool trebleLands = false, bassLands = false;
         used = 0;

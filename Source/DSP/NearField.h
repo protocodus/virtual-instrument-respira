@@ -116,10 +116,9 @@ struct NearField {
     // comb-filter cancellation against the direct sound.
     static constexpr double kPathLevel = 1.0, kBoxLevel = 0.55;
 
-    std::array<std::array<float, kSize>, kRanks> rank {};
-    std::array<std::array<float, kSize>, kWays> way {};
+    std::array<protocodus::dsp::filters::LazyRing<float, kSize>, kRanks> rank {};
+    std::array<protocodus::dsp::filters::LazyRing<float, kSize>, kWays> way {};
     std::array<double, kWays> loss {};
-    int at = 0;
     double rate = 48000.0, perMetre = 0.0;
     double travel = 0.5, side = 0.0, depth = 0.0, spread = -1.0;   // gliding
     double travelTarget = 0.5, sideTarget = 0.0, depthTarget = 0.0;
@@ -178,8 +177,8 @@ struct NearField {
     }
 
     void Clear() {
-        for (auto& r : rank) r.fill(0.0f);
-        for (auto& w : way) w.fill(0.0f);
+        for (auto& r : rank) r.Reset();
+        for (auto& w : way) w.Reset();
         loss.fill(0.0);
         clothL = clothR = clothLC = clothRC = wall = from = 0.0;
         travel = travelTarget;
@@ -198,14 +197,16 @@ struct NearField {
         depthTarget = towards;
     }
 
-    static double Read(const std::array<float, kSize>& line, int at, double samples) {
-        samples = Clamp(samples, 1.0, static_cast<double>(kSize - 3));
+    static double Read(const protocodus::dsp::filters::LazyRing<float, kSize>& line, double samples) {
+        samples = protocodus::dsp::math::IsFinite(samples)
+            ? Clamp(samples, 1.0, static_cast<double>(kSize - 3))
+            : 1.0;
         const int whole = static_cast<int>(samples);
         const double part = samples - whole;
-        const double ym1 = line[static_cast<std::size_t>((at - whole + 1) & (kSize - 1))];
-        const double y0 = line[static_cast<std::size_t>((at - whole) & (kSize - 1))];
-        const double y1 = line[static_cast<std::size_t>((at - whole - 1) & (kSize - 1))];
-        const double y2 = line[static_cast<std::size_t>((at - whole - 2) & (kSize - 1))];
+        const double ym1 = line.Tap(whole - 1);
+        const double y0 = line.Tap(whole);
+        const double y1 = line.Tap(whole + 1);
+        const double y2 = line.Tap(whole + 2);
         // Cubic B-spline keeps delay-modulation zipper/interpolation noise low;
         // the reflection lines sit behind the 2.2 kHz kClothCorner filter, so
         // its top-octave roll-off shifts the full render by at most 0.04 dB.
@@ -242,10 +243,9 @@ struct NearField {
         closed += glide * (closedTarget - closed);
         boxTravel += glide * (boxTravelTarget - boxTravel);
         reach += glide * (reachTarget - reach);
-        at = (at + 1) & (kSize - 1);
         std::array<double, kWays> drive {};
         for (int r = 0; r < kRanks; ++r) {
-            rank[static_cast<std::size_t>(r)][static_cast<std::size_t>(at)] = static_cast<float>(in[r]);
+            rank[static_cast<std::size_t>(r)].Write(static_cast<float>(in[r]));
             for (int w = 0; w < kWays; ++w) drive[static_cast<std::size_t>(w)] += share[static_cast<std::size_t>(r)][static_cast<std::size_t>(w)] * in[r];
         }
         for (int w = 0; w < kWays; ++w) drive[static_cast<std::size_t>(w)] += share[kRanks][static_cast<std::size_t>(w)] * bass;
@@ -255,7 +255,7 @@ struct NearField {
             const double metres = p.metres * (p.sized ? reach : 1.0) + p.travel * boxTravel * (travel - 0.5) + p.side * side + p.depth * depth;
             double open = 0.0, chamber = 0.0;
             for (int r = 0; r < kRanks; ++r) {
-                const double v = Read(rank[static_cast<std::size_t>(r)], at, (metres + p.row * kRow[static_cast<std::size_t>(r)]) * perMetre);
+                const double v = Read(rank[static_cast<std::size_t>(r)], (metres + p.row * kRow[static_cast<std::size_t>(r)]) * perMetre);
                 (inside[r] ? chamber : open) += v;
             }
             const double l = level * p.level * (1.0 - spread * p.pan), r = level * p.level * (1.0 + spread * p.pan);
@@ -277,13 +277,15 @@ struct NearField {
         std::array<double, kWays> back {};
         double sum = 0.0;
         for (int w = 0; w < kWays; ++w) {
-            back[static_cast<std::size_t>(w)] = Read(way[static_cast<std::size_t>(w)], at, there[static_cast<std::size_t>(w)] * perMetre);
+            // Read before writing the current sample, so `there * perMetre` samples
+            // behind the upcoming write equals `there * perMetre - 1` behind Tap(0).
+            back[static_cast<std::size_t>(w)] = Read(way[static_cast<std::size_t>(w)], there[static_cast<std::size_t>(w)] * perMetre - 1.0);
             sum += back[static_cast<std::size_t>(w)];
         }
         for (int w = 0; w < kWays; ++w) {
             const auto i = static_cast<std::size_t>(w);
             loss[i] += boxStep * (kBoxKeeps * (back[i] - 2.0 / kWays * sum) - loss[i]);
-            way[i][static_cast<std::size_t>(at)] = static_cast<float>(drive[i] + loss[i]);
+            way[i].Write(static_cast<float>(drive[i] + loss[i]));
         }
         wall += wallStep * (sum - wall);
         from += fromStep * (wall - from);
@@ -296,8 +298,8 @@ struct NearField {
         for (double v : { clothL, clothR, clothLC, clothRC, wall, from, loss[0], loss[1], loss[2] })
             if (Abs(v) >= 1.0e-30) return;
         for (const auto& w : way)
-            for (float v : w)
-                if (Abs(v) >= 1.0e-30f) return;
+            for (int k = 0; k < w.Filled(); ++k)
+                if (Abs(w.Tap(k)) >= 1.0e-30f) return;
         Clear();
     }
 };
