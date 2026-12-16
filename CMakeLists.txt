@@ -141,6 +141,12 @@ if(BUILD_TESTING)
     add_test(NAME Respira.Life COMMAND RespiraLifeTests)
     set_tests_properties(Respira.Life PROPERTIES TIMEOUT 120 LABELS unit)
 
+    add_executable(RespiraBiquadPairParityTests Tests/BiquadPairParityTests.cpp)
+    target_link_libraries(RespiraBiquadPairParityTests PRIVATE RespiraDSP)
+    target_compile_options(RespiraBiquadPairParityTests PRIVATE ${RESPIRA_WARNINGS})
+    add_test(NAME Respira.BiquadPairParity COMMAND RespiraBiquadPairParityTests)
+    set_tests_properties(Respira.BiquadPairParity PROPERTIES TIMEOUT 120 LABELS unit)
+
     if(RESPIRA_REQUIRE_PYTHON_TESTS)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
     else()
