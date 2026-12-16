@@ -52,6 +52,7 @@
 #include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Filters/OnePole.h"
 #include "ProtocodusDSP/Math/Random.h"
+#include "ProtocodusDSP/Math/Simd.h"
 
 #include <array>
 #include <cstdint>
@@ -163,12 +164,22 @@ private:
     // (Voicing in ReedBank.h), placed ahead of Grille in direct + reflections.
     struct BodyVoicing {
         protocodus::dsp::filters::Biquad low, mid, high;
-        static void SetLowShelf(protocodus::dsp::filters::Biquad& s, double hz, double gainDb, double rate);
-        static void SetPeak(protocodus::dsp::filters::Biquad& s, double hz, double q, double gainDb, double rate);
+        static protocodus::dsp::filters::Biquad MakeLowShelf(double hz, double gainDb, double rate);
+        static protocodus::dsp::filters::Biquad MakePeak(double hz, double q, double gainDb, double rate);
         void Set(const Voicing& v, double rate);
         void Clear() { low.Clear(); mid.Clear(); high.Clear(); }
         void FlushTiny();
         double Process(double x) { return high.Process(mid.Process(low.Process(x))); }
+    };
+    // L/R grille reflection coloration stepped in parallel via 3 BiquadPairs.
+    struct BodyVoicingPair {
+        protocodus::dsp::filters::BiquadPair low, mid, high;
+        void Set(const Voicing& v, double rate);
+        void Clear() { low.Clear(); mid.Clear(); high.Clear(); }
+        void FlushTiny();
+        protocodus::dsp::math::Double2 Process(protocodus::dsp::math::Double2 x) {
+            return high.Process(mid.Process(low.Process(x)));
+        }
     };
 
     // The hand on the bellows, from a stepwise controller stream. The wheel's
@@ -290,7 +301,8 @@ private:
     // The box a build's treble sounds out through (Build::body), if it has one.
     std::array<Compartment, 3> trebleBox {};
     bool trebleBoxRunning = false;
-    std::array<BodyVoicing, 3> bodyVoicing {};
+    BodyVoicing bodyVoicingDirect {};
+    BodyVoicingPair bodyVoicingReflections {};
     bool bodyVoicingRunning = false;
     void SetBody();
     double grilleCoeff = 0.0, grilleCoeffBase = 0.0, grilleCoeffTarget = 0.0;

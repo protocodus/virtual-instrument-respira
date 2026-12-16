@@ -311,24 +311,18 @@ void RegridChamber(CellState& state, int oldCount, int newCount) {
 
 static_assert(alignof(Engine) <= 8, "Engine must keep alignof <= 8 for Rack phdsp64");
 
-void Engine::BodyVoicing::SetLowShelf(protocodus::dsp::filters::Biquad& s, double hz, double gainDb, double rate) {
-    if (Abs(gainDb) < 1.0e-6) {
-        s.SetCoefficients({});
-        return;
-    }
+protocodus::dsp::filters::Biquad Engine::BodyVoicing::MakeLowShelf(double hz, double gainDb, double rate) {
+    if (Abs(gainDb) < 1.0e-6) return {};
     const double a = protocodus::dsp::math::DecibelsToGain(gainDb * 0.5);
     const double q = 1.0 / Sqrt((a + 1.0 / a) * (1.0 / 0.7 - 1.0) + 2.0);
-    s.SetCoefficients(protocodus::dsp::filters::Design(
-        protocodus::dsp::filters::Shape::LowShelf, hz, q, gainDb, rate));
+    return protocodus::dsp::filters::Design(
+        protocodus::dsp::filters::Shape::LowShelf, hz, q, gainDb, rate);
 }
 
-void Engine::BodyVoicing::SetPeak(protocodus::dsp::filters::Biquad& s, double hz, double q, double gainDb, double rate) {
-    if (Abs(gainDb) < 1.0e-6) {
-        s.SetCoefficients({});
-        return;
-    }
-    s.SetCoefficients(protocodus::dsp::filters::Design(
-        protocodus::dsp::filters::Shape::Peak, hz, q, gainDb, rate));
+protocodus::dsp::filters::Biquad Engine::BodyVoicing::MakePeak(double hz, double q, double gainDb, double rate) {
+    if (Abs(gainDb) < 1.0e-6) return {};
+    return protocodus::dsp::filters::Design(
+        protocodus::dsp::filters::Shape::Peak, hz, q, gainDb, rate);
 }
 
 // Per unit of cover area the holes' air mass is rho l' / open and the
@@ -357,9 +351,9 @@ void Engine::Compartment::FlushTiny() {
 }
 
 void Engine::BodyVoicing::Set(const Voicing& v, double rate) {
-    SetLowShelf(low, v.lowHz, v.lowDb, rate);
-    SetPeak(mid, v.midHz, v.midQ, v.midDb, rate);
-    SetPeak(high, v.highHz, v.highQ, v.highDb, rate);
+    low.SetCoefficients(MakeLowShelf(v.lowHz, v.lowDb, rate));
+    mid.SetCoefficients(MakePeak(v.midHz, v.midQ, v.midDb, rate));
+    high.SetCoefficients(MakePeak(v.highHz, v.highQ, v.highDb, rate));
 }
 
 void Engine::BodyVoicing::FlushTiny() {
@@ -367,6 +361,24 @@ void Engine::BodyVoicing::FlushTiny() {
         && Abs(mid.z1) < 1.0e-30 && Abs(mid.z2) < 1.0e-30
         && Abs(high.z1) < 1.0e-30 && Abs(high.z2) < 1.0e-30)
         Clear();
+}
+
+void Engine::BodyVoicingPair::Set(const Voicing& v, double rate) {
+    low.SetBoth(BodyVoicing::MakeLowShelf(v.lowHz, v.lowDb, rate));
+    mid.SetBoth(BodyVoicing::MakePeak(v.midHz, v.midQ, v.midDb, rate));
+    high.SetBoth(BodyVoicing::MakePeak(v.highHz, v.highQ, v.highDb, rate));
+}
+
+void Engine::BodyVoicingPair::FlushTiny() {
+    for (int lane = 0; lane < 2; ++lane) {
+        if (Abs(low.z1[lane]) < 1.0e-30 && Abs(low.z2[lane]) < 1.0e-30
+            && Abs(mid.z1[lane]) < 1.0e-30 && Abs(mid.z2[lane]) < 1.0e-30
+            && Abs(high.z1[lane]) < 1.0e-30 && Abs(high.z2[lane]) < 1.0e-30) {
+            low.z1.v[lane] = low.z2.v[lane] = 0.0;
+            mid.z1.v[lane] = mid.z2.v[lane] = 0.0;
+            high.z1.v[lane] = high.z2.v[lane] = 0.0;
+        }
+    }
 }
 
 void Engine::Hand::Tick(double dt, double momentum, const double* drive, double driveVelocity) {
@@ -417,13 +429,16 @@ void Engine::SetBody() {
     }
     const bool wasVoicing = bodyVoicingRunning;
     bodyVoicingRunning = build.voicing.active;
-    for (auto& v : bodyVoicing) {
-        if (bodyVoicingRunning) {
-            v.Set(build.voicing, rate);
-            if (!wasVoicing) v.Clear();
-        } else {
-            v.Clear();
+    if (bodyVoicingRunning) {
+        bodyVoicingDirect.Set(build.voicing, rate);
+        bodyVoicingReflections.Set(build.voicing, rate);
+        if (!wasVoicing) {
+            bodyVoicingDirect.Clear();
+            bodyVoicingReflections.Clear();
         }
+    } else {
+        bodyVoicingDirect.Clear();
+        bodyVoicingReflections.Clear();
     }
     bassBox.Set(build.bass.depth, build.bass.open, build.bass.neck, build.bass.rayl,
                 build.bass.absorbed, build.bass.modes, rate);
@@ -497,7 +512,8 @@ void Engine::Reset() {
     bassBox.Clear();
     for (auto& box : cassottoBox) box.Clear();
     for (auto& box : trebleBox) box.Clear();
-    for (auto& v : bodyVoicing) v.Clear();
+    bodyVoicingDirect.Clear();
+    bodyVoicingReflections.Clear();
     nearField.Move(0.5, 0.0, 0.0);
     nearField.Clear();
     nearFieldCount = 0;
@@ -1502,15 +1518,29 @@ void Engine::Render(float* left, float* right, int frames) {
         }
         const NearField::Out near = nearField.Process(ranks, build.cassotto.data(), bassReeds * bassGain / Max(trebleGain, 1.0e-6), nearAmount,
                                                       micSin * 1.4142135623730951);
-        const double sides[3] = { direct + valves * valveTreble, near.left, near.right };
-        const double insides[3] = { chambered, near.leftInside, near.rightInside };
-        for (std::size_t n = 0; n < 3; ++n) {
-            double side = sides[n];
-            if (cassottoRunning) side += cassottoBox[n].Process(insides[n]);
-            if (trebleBoxRunning) side = trebleBox[n].Process(side);
-            if (bodyVoicingRunning) side = bodyVoicing[n].Process(side);
-            grille[n] += grilleCoeff * (side - grille[n]);
+        double side0 = direct + valves * valveTreble;
+        double side1 = near.left;
+        double side2 = near.right;
+        if (cassottoRunning) {
+            side0 += cassottoBox[0].Process(chambered);
+            side1 += cassottoBox[1].Process(near.leftInside);
+            side2 += cassottoBox[2].Process(near.rightInside);
         }
+        if (trebleBoxRunning) {
+            side0 = trebleBox[0].Process(side0);
+            side1 = trebleBox[1].Process(side1);
+            side2 = trebleBox[2].Process(side2);
+        }
+        if (bodyVoicingRunning) {
+            side0 = bodyVoicingDirect.Process(side0);
+            const protocodus::dsp::math::Double2 voiced =
+                bodyVoicingReflections.Process(protocodus::dsp::math::Double2::Of(side1, side2));
+            side1 = voiced[0];
+            side2 = voiced[1];
+        }
+        grille[0] += grilleCoeff * (side0 - grille[0]);
+        grille[1] += grilleCoeff * (side1 - grille[1]);
+        grille[2] += grilleCoeff * (side2 - grille[2]);
         gain = protocodus::dsp::control::SettlingGlide(gain, gainTarget, smoothing);
         bassGain = protocodus::dsp::control::SettlingGlide(bassGain, bassGainTarget, smoothing);
         trebleGain = protocodus::dsp::control::SettlingGlide(trebleGain, trebleGainTarget, smoothing);
@@ -1586,7 +1616,8 @@ void Engine::Render(float* left, float* right, int frames) {
     bassBox.FlushTiny();
     for (auto& box : cassottoBox) box.FlushTiny();
     for (auto& box : trebleBox) box.FlushTiny();
-    for (auto& v : bodyVoicing) v.FlushTiny();
+    bodyVoicingDirect.FlushTiny();
+    bodyVoicingReflections.FlushTiny();
     for (auto& mic : trebleMicMotion) mic.FlushTiny();
     for (auto& mic : bassMicMotion) mic.FlushTiny();
     for (KeyBed* bed : { &keyBedTreble, &keyBedBass }) bed->FlushTiny();

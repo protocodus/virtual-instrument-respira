@@ -12,6 +12,7 @@
 #include "ProtocodusDSP/Filters/Biquad.h"
 #include "ProtocodusDSP/Math/FastMath.h"
 #include "ProtocodusDSP/Math/Random.h"
+#include "ProtocodusDSP/Math/Simd.h"
 
 #include <array>
 #include <cstdint>
@@ -85,7 +86,11 @@ struct BodyHighPass {
     static bool Tiny(const protocodus::dsp::filters::Biquad& f) {
         return Abs(f.z1) < 1.0e-30 && Abs(f.z2) < 1.0e-30;
     }
-    protocodus::dsp::filters::Biquad hp, wood, metal;
+    static bool Tiny(const protocodus::dsp::filters::BiquadPair& p, int lane) {
+        return Abs(p.z1[lane]) < 1.0e-30 && Abs(p.z2[lane]) < 1.0e-30;
+    }
+    protocodus::dsp::filters::Biquad hp;
+    protocodus::dsp::filters::BiquadPair resonators;   // lane 0: wood, lane 1: metal
     // The bass mechanism sits in the deeper enclosed wooden bass casing with
     // heavy steel Stradella pistons and clevises (~640 Hz and ~1.85 kHz),
     // whereas the treble keybed and aluminum grille rods ring higher (~850 Hz
@@ -93,22 +98,22 @@ struct BodyHighPass {
     void Set(double rate, bool bassSide = false) {
         hp.SetCoefficients(protocodus::dsp::filters::Design(
             protocodus::dsp::filters::Shape::HighPass, kHz, 0.70710678118654752440, 0.0, rate));
-        wood.SetCoefficients(protocodus::dsp::filters::DesignResonator(
+        resonators.Set(0, protocodus::dsp::filters::DesignResonator(
             bassSide ? 640.0 : 850.0, bassSide ? 4.0 : 4.5, bassSide ? 0.38 : 0.35, rate));
-        metal.SetCoefficients(protocodus::dsp::filters::DesignResonator(
+        resonators.Set(1, protocodus::dsp::filters::DesignResonator(
             bassSide ? 1850.0 : 2400.0, bassSide ? 5.0 : 5.5, bassSide ? 0.35 : 0.40, rate));
     }
     void Clear() {
         hp.Clear();
-        wood.Clear();
-        metal.Clear();
+        resonators.Clear();
     }
     void FlushTiny() {
-        if (Tiny(hp) && Tiny(wood) && Tiny(metal)) Clear();
+        if (Tiny(hp) && Tiny(resonators, 0) && Tiny(resonators, 1)) Clear();
     }
     double Process(double x) {
         const double y = hp.Process(x);
-        return y + wood.Process(y) + metal.Process(y);
+        const protocodus::dsp::math::Double2 r = resonators.Process(protocodus::dsp::math::Double2::Splat(y));
+        return y + r[0] + r[1];
     }
 };
 
@@ -203,7 +208,9 @@ inline constexpr double kKeyBedTrebleLevel = 3.128, kKeyBedBassLevel = 4.153;
 
 struct KeyBed {
     static constexpr double kTop = 4000.0, kQ = 25.0;
-    protocodus::dsp::filters::Biquad modes[kKeyBedModes];
+    static constexpr int kModePairs = (kKeyBedModes + 1) / 2;
+    static_assert(kKeyBedModes % 2 == 0, "kKeyBedModes must be even for BiquadPair pairing");
+    protocodus::dsp::filters::BiquadPair modes[kModePairs];
     double hz[kKeyBedModes] {};
     int count = 0;
     double level = 1.0, rate = 48000.0, panelLength = 0.42;
@@ -226,10 +233,21 @@ struct KeyBed {
             hz[count++] = f;
         }
         for (int m = 0; m < count; ++m) {
-            if (!keepState || m >= prevCount) modes[m].Clear();
-            modes[m].SetCoefficients(protocodus::dsp::filters::DesignResonator(hz[m], kQ, 1.0, rate));
+            auto& pair = modes[m >> 1];
+            const int lane = m & 1;
+            if (!keepState || m >= prevCount) {
+                pair.z1.v[lane] = 0.0;
+                pair.z2.v[lane] = 0.0;
+            }
+            pair.Set(lane, protocodus::dsp::filters::DesignResonator(hz[m], kQ, 1.0, rate));
         }
-        for (int m = count; m < kKeyBedModes; ++m) modes[m].Clear();
+        for (int m = count; m < kKeyBedModes; ++m) {
+            auto& pair = modes[m >> 1];
+            const int lane = m & 1;
+            pair.Set(lane, { 0.0, 0.0, 0.0, 0.0, 0.0 });
+            pair.z1.v[lane] = 0.0;
+            pair.z2.v[lane] = 0.0;
+        }
         if (!keepState) Clear();
     }
     void Set(double hostRate, bool bassSide, double length = 0.0) {
@@ -262,7 +280,7 @@ struct KeyBed {
         if (spread <= 0.0) return;
         for (int m = 0; m < count; ++m) {
             const double moved = hz[m] * (1.0 + spread * luck.Bipolar());
-            modes[m].SetCoefficients(protocodus::dsp::filters::DesignResonator(
+            modes[m >> 1].Set(m & 1, protocodus::dsp::filters::DesignResonator(
                 Clamp(moved, BodyHighPass::kHz, kTop), kQ, 1.0, rate));
         }
     }
@@ -279,8 +297,14 @@ struct KeyBed {
         if (quiet) return;
         quiet = true;
         for (int m = 0; m < count; ++m) {
-            if (BodyHighPass::Tiny(modes[m])) modes[m].Clear();
-            else quiet = false;
+            auto& pair = modes[m >> 1];
+            const int lane = m & 1;
+            if (BodyHighPass::Tiny(pair, lane)) {
+                pair.z1.v[lane] = 0.0;
+                pair.z2.v[lane] = 0.0;
+            } else {
+                quiet = false;
+            }
         }
     }
     // The pressure's rate of change it radiates, in kForceToFlow's units, with
@@ -289,7 +313,14 @@ struct KeyBed {
         if (quiet && !driven) return 0.0;
         quiet = false;
         double out = 0.0;
-        for (int m = 0; m < count; ++m) out += modes[m].Process(drive[m]);
+        const int pairCount = (count + 1) >> 1;
+        for (int p = 0; p < pairCount; ++p) {
+            const double d0 = drive[2 * p];
+            const double d1 = (2 * p + 1 < count) ? drive[2 * p + 1] : 0.0;
+            const protocodus::dsp::math::Double2 y =
+                modes[p].Process(protocodus::dsp::math::Double2::Of(d0, d1));
+            out += y[0] + y[1];
+        }
         return level * out;
     }
 };
