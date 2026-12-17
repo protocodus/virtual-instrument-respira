@@ -25,12 +25,20 @@ if(RESPIRA_ENABLE_SANITIZERS)
     add_link_options(-fsanitize=address,undefined,float-cast-overflow)
 endif()
 
+if(NOT MSVC)
+    # The Rack toolchain never joins a multiply and an add into one rounding,
+    # and neither does this build, so a render is the same bits wherever it
+    # is built.
+    add_compile_options(-ffp-contract=off)
+endif()
+
 set(RESPIRA_DSP_SOURCES Source/DSP/RespiraEngine.cpp)
 set(RESPIRA_DSP_HEADERS
     Source/DSP/Decimator.h
     Source/DSP/DspMath.h
     Source/DSP/Mechanics.h
     Source/DSP/MicrophoneMotion.h
+    Source/DSP/NearField.h
     Source/DSP/Life.h
     Source/DSP/Touch.h
     Source/DSP/OutputStage.h
@@ -39,7 +47,8 @@ set(RESPIRA_DSP_HEADERS
     Source/DSP/ReedTuning.h
     Source/DSP/RespiraControls.h
     Source/DSP/RespiraEngine.h
-    Source/DSP/RespiraPresets.h)
+    Source/DSP/RespiraPresets.h
+    Source/DSP/Room.h)
 
 if(MSVC)
     set(RESPIRA_WARNINGS /W4 /permissive-)
@@ -66,7 +75,13 @@ if(NOT MSVC)
         CXX_STANDARD 17
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF)
-    target_compile_options(RespiraDSPCxx17 PRIVATE -Wall -Wextra -Wpedantic -fno-builtin -fno-exceptions)
+    target_compile_options(RespiraDSPCxx17 PRIVATE
+        -Wall -Wextra -Wpedantic -Werror -Wshadow -fno-builtin -fno-exceptions)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # Jukebox phdsp64 guarantees only 8-byte heap alignment with no aligned new.
+        target_compile_options(RespiraDSPCxx17 PRIVATE
+            -fnew-alignment=8 -fno-aligned-allocation -Wover-aligned)
+    endif()
 endif()
 
 find_package(Threads REQUIRED)
@@ -162,10 +177,33 @@ if(BUILD_TESTING)
     add_test(NAME Respira.Engine COMMAND RespiraEngineTests)
     set_tests_properties(Respira.Engine PROPERTIES TIMEOUT 600)
 
+    # The Rack's SDK refuses a global whose value is worked out when the
+    # module loads. GCC folds library calls on constants and hides them, so
+    # Clang is asked, with the SDK's -Wall -Wextra -Werror.
+    if(CMAKE_GENERATOR_INSTANCE)
+        set(RESPIRA_CLANG_HINTS
+            "${CMAKE_GENERATOR_INSTANCE}/VC/Tools/Llvm/x64/bin"
+            "${CMAKE_GENERATOR_INSTANCE}/VC/Tools/Llvm/bin")
+    endif()
+    find_program(RESPIRA_CLANGXX NAMES clang++ HINTS ${RESPIRA_CLANG_HINTS})
+    if(RESPIRA_CLANGXX)
+        set(RESPIRA_STL_MISMATCH "")
+        if(WIN32)
+            set(RESPIRA_STL_MISMATCH -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH)
+        endif()
+        add_test(NAME Respira.NoLoadTimeGlobals
+            COMMAND ${RESPIRA_CLANGXX} -std=c++17 -fsyntax-only -fno-builtin
+                    -Wall -Wextra -Werror -Wglobal-constructors ${RESPIRA_STL_MISMATCH}
+                    -I${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP
+                    -I${CMAKE_CURRENT_SOURCE_DIR}/External/ProtocodusDSP/Source
+                    ${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/RespiraEngine.cpp)
+        set_tests_properties(Respira.NoLoadTimeGlobals PROPERTIES LABELS unit)
+    endif()
+
     # The committed reed-tuning table is what a fresh simulation of every reed gives.
     add_test(NAME Respira.ReedTuning
              COMMAND GenerateReedTuning --check "${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/ReedTuning.h")
-    set_tests_properties(Respira.ReedTuning PROPERTIES TIMEOUT 600)
+    set_tests_properties(Respira.ReedTuning PROPERTIES LABELS audio TIMEOUT 600)
 
     # U4 input fuzzing. RespiraDspFuzzReplay is the harness with
     # FuzzHarness.h's main, replaying Tests/Fixtures/fuzz/ and then seeded
@@ -187,7 +225,12 @@ if(BUILD_TESTING)
         target_compile_options(RespiraDspFuzz PRIVATE
             -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
         target_link_options(RespiraDspFuzz PRIVATE -fsanitize=fuzzer,address,undefined)
-        add_test(NAME Respira.DspFuzz COMMAND RespiraDspFuzz -seed=1 -max_total_time=60 ${RESPIRA_FUZZ_REGRESSIONS})
+        # libFuzzer fuzzes only when it is given a corpus directory; it grows in the
+        # build tree, and a crash's input is written to the build directory.
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus")
+        add_test(NAME Respira.DspFuzz
+                 COMMAND RespiraDspFuzz -seed=1 -max_total_time=60 "-artifact_prefix=${CMAKE_CURRENT_BINARY_DIR}/"
+                         "${CMAKE_CURRENT_BINARY_DIR}/fuzz-corpus")
         set_tests_properties(Respira.DspFuzz PROPERTIES TIMEOUT 600 LABELS fuzz)
     endif()
 

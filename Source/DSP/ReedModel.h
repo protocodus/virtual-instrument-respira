@@ -30,8 +30,7 @@
 namespace respira {
 
 using protocodus::dsp::filters::OrificeFlow;
-
-constexpr double kPi = 3.14159265358979323846;
+using protocodus::dsp::math::kPi;
 constexpr double kRho = 1.2;          // air density, kg/m^3
 constexpr double kRhoC2 = 1.4118e5;   // rho * c^2, Pa (c = 343 m/s)
 constexpr double kCd = 0.65;          // discharge coefficient of the reed gap

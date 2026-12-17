@@ -330,17 +330,17 @@ protocodus::dsp::filters::Biquad Engine::BodyVoicing::MakePeak(double hz, double
 // (depth l')). The cover is large against the wavelength there, so radiation
 // loads it with rho c, and the cloth behind it adds its flow resistance:
 // Q = sqrt(mass / compliance) / (rho c + cloth).
-void Engine::Compartment::Set(double depth, double open, double neck, double rayl, double absorbed, double modesHz, double rate,
-                              double leakScale) {
+void Engine::Compartment::Set(double depth, double open, double neck, double rayl, double absorbed, double modesHz,
+                              double sampleRate, double leakScale) {
     leakGain = leakScale;
     const double mass = kRho * neck / open, compliance = depth / kRhoC2;
     const double hz = 1.0 / (2.0 * kPi * Sqrt(mass * compliance)), q = Sqrt(mass / compliance) / (Sqrt(kRho * kRhoC2) + rayl);
     box.SetCoefficients(protocodus::dsp::filters::Design(
-        protocodus::dsp::filters::Shape::LowPass, hz, q, 0.0, rate));
+        protocodus::dsp::filters::Shape::LowPass, hz, q, 0.0, sampleRate));
     const double leakHz = Sqrt(kRhoC2 / kRho) * open / (kPi * neck * Sqrt(absorbed));
-    leak.SetLowPass(rate, leakHz);
+    leak.SetLowPass(sampleRate, leakHz);
     modes.SetCoefficients(protocodus::dsp::filters::Design(
-        protocodus::dsp::filters::Shape::HighPass, modesHz, 0.5, 0.0, rate));
+        protocodus::dsp::filters::Shape::HighPass, modesHz, 0.5, 0.0, sampleRate));
 }
 
 void Engine::Compartment::FlushTiny() {
@@ -350,10 +350,10 @@ void Engine::Compartment::FlushTiny() {
         Clear();
 }
 
-void Engine::BodyVoicing::Set(const Voicing& v, double rate) {
-    low.SetCoefficients(MakeLowShelf(v.lowHz, v.lowDb, rate));
-    mid.SetCoefficients(MakePeak(v.midHz, v.midQ, v.midDb, rate));
-    high.SetCoefficients(MakePeak(v.highHz, v.highQ, v.highDb, rate));
+void Engine::BodyVoicing::Set(const Voicing& v, double sampleRate) {
+    low.SetCoefficients(MakeLowShelf(v.lowHz, v.lowDb, sampleRate));
+    mid.SetCoefficients(MakePeak(v.midHz, v.midQ, v.midDb, sampleRate));
+    high.SetCoefficients(MakePeak(v.highHz, v.highQ, v.highDb, sampleRate));
 }
 
 void Engine::BodyVoicing::FlushTiny() {
@@ -363,10 +363,10 @@ void Engine::BodyVoicing::FlushTiny() {
         Clear();
 }
 
-void Engine::BodyVoicingPair::Set(const Voicing& v, double rate) {
-    low.SetBoth(BodyVoicing::MakeLowShelf(v.lowHz, v.lowDb, rate));
-    mid.SetBoth(BodyVoicing::MakePeak(v.midHz, v.midQ, v.midDb, rate));
-    high.SetBoth(BodyVoicing::MakePeak(v.highHz, v.highQ, v.highDb, rate));
+void Engine::BodyVoicingPair::Set(const Voicing& v, double sampleRate) {
+    low.SetBoth(BodyVoicing::MakeLowShelf(v.lowHz, v.lowDb, sampleRate));
+    mid.SetBoth(BodyVoicing::MakePeak(v.midHz, v.midQ, v.midDb, sampleRate));
+    high.SetBoth(BodyVoicing::MakePeak(v.highHz, v.highQ, v.highDb, sampleRate));
 }
 
 void Engine::BodyVoicingPair::FlushTiny() {
@@ -663,13 +663,13 @@ void Engine::SetControls(const Controls& next) {
     // the register's, the register with just those ranks lends its trim. When
     // no register has just those, the chosen register's trim is raised by the
     // power of the reeds missing from it, as unrelated reeds add in power.
-    const Register sounding = EffectiveRegister(reg, controls[kType]);
+    const Register activeRegister = EffectiveRegister(reg, controls[kType]);
     const auto count = [](const Register& r) { int n = 0; for (bool on : r.ranks) n += on ? 1 : 0; return n; };
     double trimDb = kRegisterTrimDb[static_cast<std::size_t>(reg)];
-    if (sounding.ranks != kRegisters[static_cast<std::size_t>(reg)].ranks)
-        trimDb += 10.0 * protocodus::dsp::math::Log10(static_cast<double>(count(kRegisters[static_cast<std::size_t>(reg)])) / count(sounding));
+    if (activeRegister.ranks != kRegisters[static_cast<std::size_t>(reg)].ranks)
+        trimDb += 10.0 * protocodus::dsp::math::Log10(static_cast<double>(count(kRegisters[static_cast<std::size_t>(reg)])) / count(activeRegister));
     for (std::size_t i = 0; i < kRegisters.size(); ++i)
-        if (kRegisters[i].ranks == sounding.ranks) trimDb = kRegisterTrimDb[i];
+        if (kRegisters[i].ranks == activeRegister.ranks) trimDb = kRegisterTrimDb[i];
     trebleGainTarget = DbToGain(trimDb + BuildOf(type).trim);
     mechanicsGainTarget = kForceToFlow * DbToGain(controls[kMechanics]);
     roomGainTarget = kRoomLevel * controls[kRoom];

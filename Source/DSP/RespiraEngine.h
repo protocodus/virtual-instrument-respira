@@ -153,7 +153,7 @@ private:
         // fraction of the sound's energy the box absorbs on a round trip, and
         // where in Hz the depth modes take over from the lumped resonator.
         // leakScale sets the depth-mode leak's sign and level against the box.
-        void Set(double depth, double open, double neck, double rayl, double absorbed, double modesHz, double rate,
+        void Set(double depth, double open, double neck, double rayl, double absorbed, double modesHz, double sampleRate,
                  double leakScale = 1.0);
         void Clear() { box.Clear(); leak.Reset(); modes.Clear(); }
         void FlushTiny();
@@ -166,7 +166,7 @@ private:
         protocodus::dsp::filters::Biquad low, mid, high;
         static protocodus::dsp::filters::Biquad MakeLowShelf(double hz, double gainDb, double rate);
         static protocodus::dsp::filters::Biquad MakePeak(double hz, double q, double gainDb, double rate);
-        void Set(const Voicing& v, double rate);
+        void Set(const Voicing& v, double sampleRate);
         void Clear() { low.Clear(); mid.Clear(); high.Clear(); }
         void FlushTiny();
         double Process(double x) { return high.Process(mid.Process(low.Process(x))); }
@@ -174,7 +174,7 @@ private:
     // L/R grille reflection coloration stepped in parallel via 3 BiquadPairs.
     struct BodyVoicingPair {
         protocodus::dsp::filters::BiquadPair low, mid, high;
-        void Set(const Voicing& v, double rate);
+        void Set(const Voicing& v, double sampleRate);
         void Clear() { low.Clear(); mid.Clear(); high.Clear(); }
         void FlushTiny();
         protocodus::dsp::math::Double2 Process(protocodus::dsp::math::Double2 x) {

@@ -71,7 +71,7 @@ inline constexpr Stop kRegisterSwitch { 0.030, 0.005, &kKeyFelt };
 // it sets the level of the whole mechanism, and Mechanics is in dB re it. In
 // the engine's units (radiated flow's rate of change, m^3/s^2, which
 // rho / (4 pi) turns into Pa at 1 m), per N/s of force change.
-inline constexpr double kForceToFlow = 3.14159265358979 * 0.01 * 0.01 * 0.1 / (kTrebleKey.mass * 343.0 * 1.7320508075688772);
+inline constexpr double kForceToFlow = protocodus::dsp::math::kPi * 0.01 * 0.01 * 0.1 / (kTrebleKey.mass * 343.0 * 1.7320508075688772);
 
 // The body radiates only above its lowest panel modes: a real accordion's
 // mechanism sound spans about 210 Hz to 4 kHz (K. Niewczas, "Nagłośnienie i
@@ -262,7 +262,7 @@ struct KeyBed {
     // A part landing at `place` (0..1 along the panel) drives mode m by
     // sin((m + 1) pi place), by the sines' recurrence.
     static void Couple(double place, double* coupling) {
-        const double angle = 3.14159265358979 * place;
+        const double angle = protocodus::dsp::math::kPi * place;
         double before = 0.0, now = 0.0, cosAngle = 1.0;
         protocodus::dsp::math::SinCos(angle, now, cosAngle);
         const double twice = 2.0 * cosAngle;
@@ -413,7 +413,7 @@ inline constexpr double kPleatHold = 1.0;   // Pa: the cloth's friction within t
 // A panel radiates as a key does (kForceToFlow), a strip of its own size
 // driven by the force on it: pi (w/2)^2 L / m with m = rho_s w L, the same for
 // every panel whatever its length, against the key's.
-inline constexpr double kPleatToFlow = 3.14159265358979 * kPleatDepth / 4.0
+inline constexpr double kPleatToFlow = protocodus::dsp::math::kPi * kPleatDepth / 4.0
                                        / (kPleatSurfaceMass * 343.0 * 1.7320508075688772);
 
 struct Pleat {
@@ -593,7 +593,7 @@ struct Rustle {
     double drawScale = 1.7320508075688772;
     BodyHighPass body;
     void Set(double rate) {
-        lowCoeff = 1.0 - protocodus::dsp::math::Exp(-2.0 * 3.14159265358979 * 2000.0 / rate);
+        lowCoeff = 1.0 - protocodus::dsp::math::Exp(-protocodus::dsp::math::kTwoPi * 2000.0 / rate);
         // The force noise was voiced at 48 kHz. Preserve its power per Hz:
         // fixed-variance draws otherwise lose 3 dB at each rate doubling
         // through these fixed-Hz filters. Fold the rate scaling into the

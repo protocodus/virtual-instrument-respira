@@ -147,7 +147,7 @@ struct NearField {
         const double deep = closedTarget + 0.5 * boxTravelTarget, usual = kBoxClosed + 0.5 * kBoxTravel;
         boxGain = protocodus::dsp::math::Cbrt(kBoxLength * kBoxWidth * usual / (frame.length * frame.width * deep));
         fromHz = kBoxFrom * Max(kBoxLength, usual) / Max(Max(frame.length, frame.width), deep);
-        fromStep = 1.0 - protocodus::dsp::math::Exp(-6.283185307179586 * Min(fromHz, 0.45 * rate) / rate);
+        fromStep = 1.0 - protocodus::dsp::math::Exp(-protocodus::dsp::math::kTwoPi * Min(fromHz, 0.45 * rate) / rate);
         for (int r = 0; r < kRanks; ++r)
             for (int w = 0; w < kWays; ++w)
                 share[static_cast<std::size_t>(r)][static_cast<std::size_t>(w)] =
@@ -166,7 +166,7 @@ struct NearField {
         rate = sampleRate;
         perMetre = rate / kSoundSpeed;
         const auto step = [&](double hz) {
-            return 1.0 - protocodus::dsp::math::Exp(-6.283185307179586 * Min(hz, 0.45 * rate) / rate);
+            return 1.0 - protocodus::dsp::math::Exp(-protocodus::dsp::math::kTwoPi * Min(hz, 0.45 * rate) / rate);
         };
         glide = step(8.0);
         clothStep = step(kClothCorner);
