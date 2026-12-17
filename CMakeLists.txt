@@ -193,7 +193,7 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME Respira.NoLoadTimeGlobals
             COMMAND ${RESPIRA_CLANGXX} -std=c++17 -fsyntax-only -fno-builtin
-                    -Wall -Wextra -Werror -Wglobal-constructors ${RESPIRA_STL_MISMATCH}
+                    -Wall -Wextra -Werror -Wglobal-constructors -Wexit-time-destructors ${RESPIRA_STL_MISMATCH}
                     -I${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP
                     -I${CMAKE_CURRENT_SOURCE_DIR}/External/ProtocodusDSP/Source
                     ${CMAKE_CURRENT_SOURCE_DIR}/Source/DSP/RespiraEngine.cpp)
